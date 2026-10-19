@@ -253,8 +253,10 @@ class TestSubmitAndWaitDebug(IsolatedAsyncioTestCase):
         submit_response = Mock()
         submit_response.result = {
             "engine_result": "tesSUCCESS",
-            "queued": True,
             "kept": False,
+            "applied": False,
+            "queued": True,
+            "broadcast": False,
         }
 
         txn_not_found = Mock()
@@ -292,7 +294,10 @@ class TestSubmitAndWaitDebug(IsolatedAsyncioTestCase):
                 call("Signing and autofilling transaction..."),
                 call(f"Submitting transaction {signed}"),
                 call("Initial engine result: tesSUCCESS"),
-                call("Transaction was queued."),
+                call("Transaction kept: False"),
+                call("Transaction applied: False"),
+                call("Transaction queued: True"),
+                call("Transaction broadcast: False"),
                 call(
                     "Checking transaction status. . . not yet validated "
                     "(ledger 18903225 / 18903230)."
@@ -362,6 +367,11 @@ class TestWaitForFinalTransactionOutcome(IsolatedAsyncioTestCase):
     async def test_debug_prints_expiry_line_before_raising(self):
         """On expiry the debug line goes out, then the existing error raises."""
         client = Mock()
+        client._request_impl = AsyncMock(
+            return_value=Response(
+                status=ResponseStatus.ERROR, result={"error": "txnNotFound"}
+            )
+        )
         with (
             patch(
                 f"{_MODULE}.get_latest_validated_ledger_sequence",
