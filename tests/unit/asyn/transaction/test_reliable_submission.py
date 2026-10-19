@@ -10,7 +10,7 @@ sponsor/signer count threading are covered separately in
 """
 
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from xrpl.asyncio.transaction.reliable_submission import (
     XRPLReliableSubmissionException,
@@ -219,3 +219,42 @@ class TestWaitForFinalTransactionOutcome(IsolatedAsyncioTestCase):
         """Not found and the latest validated ledger is past it: expired."""
         with self.assertRaises(XRPLReliableSubmissionException):
             await self._wait([99, 100, 101], validated_in=None)
+    async def test_debug_true_prints_status_updates(self):
+        """debug=True prints progress at each stage of submission."""
+        signed = Mock()
+        response = Mock()
+        with (
+            patch(f"{_MODULE}._get_signed_tx", new=AsyncMock(return_value=signed)),
+            patch(
+                f"{_MODULE}._send_reliable_submission",
+                new=AsyncMock(return_value=response),
+            ),
+            patch("builtins.print") as mock_print,
+        ):
+            result = await submit_and_wait(Mock(), None, Mock(), debug=True)
+
+        self.assertIs(result, response)
+        self.assertEqual(
+            mock_print.call_args_list,
+            [
+                call("Signing and autofilling transaction..."),
+                call("Submitting transaction and waiting for validation..."),
+            ],
+        )
+
+    async def test_debug_defaults_to_false_and_stays_quiet(self):
+        """Without debug=True nothing is printed to the console."""
+        signed = Mock()
+        response = Mock()
+        with (
+            patch(f"{_MODULE}._get_signed_tx", new=AsyncMock(return_value=signed)),
+            patch(
+                f"{_MODULE}._send_reliable_submission",
+                new=AsyncMock(return_value=response),
+            ),
+            patch("builtins.print") as mock_print,
+        ):
+            result = await submit_and_wait(Mock(), None, Mock())
+
+        self.assertIs(result, response)
+        mock_print.assert_not_called()
