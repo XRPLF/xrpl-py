@@ -408,7 +408,10 @@ class Amount(SerializedType):
             exponent = ((b1 & 0x3F) << 2) + ((b2 & 0xFF) >> 6) - 97
             hex_mantissa = hex(b2 & 0x3F) + value_bytes[2:].hex()
             int_mantissa = int(hex_mantissa[2:], 16)
-            value = Decimal(f"{sign}{int_mantissa}") * Decimal(f"1e{exponent}")
+            # String construction is exact and ignores the ambient decimal
+            # context, so the decode is deterministic regardless of the
+            # caller's context precision, with no arithmetic to guard.
+            value = Decimal(f"{sign}{int_mantissa}e{exponent}")
 
             if value.is_zero():
                 value_str = "0"
