@@ -1,6 +1,7 @@
 from unittest import TestCase
 
-from xrpl.core.binarycodec import XRPLBinaryCodecException
+from xrpl.core.addresscodec import decode_classic_address
+from xrpl.core.binarycodec import XRPLBinaryCodecException, decode, encode
 from xrpl.core.binarycodec.binary_wrappers.binary_parser import BinaryParser
 from xrpl.core.binarycodec.types.path_set import PathSet
 
@@ -108,3 +109,86 @@ class TestPathSet(TestCase):
     def test_raises_invalid_value_type(self):
         invalid_value = 1
         self.assertRaises(XRPLBinaryCodecException, PathSet.from_value, invalid_value)
+
+
+class TestPathStepMpt(TestCase):
+    """Encodes and decodes MPT path steps, and rejects invalid path steps."""
+
+    ACCOUNT = "rsjFqp7jgizfFrfJRmAr7TQXY8E78TFFxr"
+    HOP_ISSUER = "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe"
+    # A 4-byte sequence followed by a 20-byte AccountID.
+    MPT_ID = "00000001" + "AA" * 20
+
+    def _base_tx(self, **overrides):
+        tx = {
+            "TransactionType": "Payment",
+            "Account": self.ACCOUNT,
+            "Destination": self.HOP_ISSUER,
+            "Amount": {"currency": "USD", "issuer": self.HOP_ISSUER, "value": "1"},
+            "Sequence": 1,
+            "Fee": "12",
+            "SigningPubKey": "",
+            "Flags": 0,
+            "Paths": [[{"account": self.HOP_ISSUER}]],
+        }
+        tx.update(overrides)
+        return tx
+
+    def _account_hex(self, classic_address: str) -> str:
+        return decode_classic_address(classic_address).hex().upper()
+
+    def test_round_trips_mpt_path_step(self):
+        tx = self._base_tx(Paths=[[{"mpt_issuance_id": self.MPT_ID}]])
+        decoded = decode(encode(tx))
+        self.assertEqual(decoded["Account"], self.ACCOUNT)
+        self.assertEqual(decoded["Paths"], [[{"mpt_issuance_id": self.MPT_ID}]])
+
+    def test_round_trips_mpt_path_step_with_issuer(self):
+        mpt_id = "00000001" + self._account_hex(self.HOP_ISSUER)
+        step = {"mpt_issuance_id": mpt_id, "issuer": self.HOP_ISSUER}
+        decoded = decode(encode(self._base_tx(Paths=[[step]])))
+        self.assertEqual(decoded["Paths"], [[step]])
+
+    def test_rejects_mpt_path_step_with_a_different_issuer(self):
+        step = {"mpt_issuance_id": self.MPT_ID, "issuer": self.HOP_ISSUER}
+        with self.assertRaisesRegex(
+            XRPLBinaryCodecException,
+            "A PathStep issuer must match the issuer in its mpt_issuance_id",
+        ):
+            encode(self._base_tx(Paths=[[step]]))
+
+    def test_rejects_unrecognized_path_step_type_bit(self):
+        blob = encode(self._base_tx())
+        # Replace the whole account step (type byte 01 and its AccountID).
+        hop = "01" + self._account_hex(self.HOP_ISSUER)
+        idx = blob.find(hop)
+        self.assertGreater(idx, 0)
+        invalid = blob[:idx] + "80" + blob[idx + len(hop) :]
+        with self.assertRaisesRegex(
+            XRPLBinaryCodecException, "Invalid PathStep type byte: 0x80"
+        ):
+            decode(invalid)
+
+    def test_rejects_currency_and_mpt_when_encoding(self):
+        step = {"currency": "USD", "mpt_issuance_id": self.MPT_ID}
+        with self.assertRaisesRegex(
+            XRPLBinaryCodecException,
+            "A PathStep cannot contain both currency and mpt_issuance_id",
+        ):
+            encode(self._base_tx(Paths=[[step]]))
+
+    def test_rejects_currency_and_mpt_when_decoding(self):
+        parser = BinaryParser("50" + "00" * 44)  # 0x50 = currency + MPT bits
+        with self.assertRaisesRegex(
+            XRPLBinaryCodecException,
+            "A PathStep cannot contain both currency and mpt_issuance_id",
+        ):
+            PathSet.from_parser(parser)
+
+    def test_rejects_empty_path_step(self):
+        with self.assertRaisesRegex(
+            XRPLBinaryCodecException,
+            "A PathStep must contain at least one of account, currency, "
+            "mpt_issuance_id, or issuer",
+        ):
+            encode(self._base_tx(Paths=[[{"account": self.HOP_ISSUER}, {}]]))
