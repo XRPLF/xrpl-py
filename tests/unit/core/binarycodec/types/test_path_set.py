@@ -169,6 +169,14 @@ class TestPathStepMpt(TestCase):
         ):
             decode(invalid)
 
+    def test_rejects_empty_path_step_type_byte_when_decoding(self):
+        hop = "01" + self._account_hex(self.HOP_ISSUER)
+        parser = BinaryParser(hop + "FF00" + hop + "00")
+        with self.assertRaisesRegex(
+            XRPLBinaryCodecException, "Invalid PathStep type byte: 0x00"
+        ):
+            PathSet.from_parser(parser)
+
     def test_rejects_currency_and_mpt_when_encoding(self):
         step = {"currency": "USD", "mpt_issuance_id": self.MPT_ID}
         with self.assertRaisesRegex(

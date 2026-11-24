@@ -120,13 +120,13 @@ class PathStep(SerializedType):
             The PathStep constructed from parser.
 
         Raises:
-            XRPLBinaryCodecException: If the type byte has unknown bits set, or sets
-                both currency and mpt_issuance_id.
+            XRPLBinaryCodecException: If the type byte is empty, has unknown bits
+                set, or sets both currency and mpt_issuance_id.
         """
         data_type = parser.read_uint8()
         buffer = b""
 
-        if data_type & ~_TYPE_ALL:
+        if data_type == 0 or data_type & ~_TYPE_ALL:
             raise XRPLBinaryCodecException(
                 f"Invalid PathStep type byte: 0x{data_type:02X}."
             )
