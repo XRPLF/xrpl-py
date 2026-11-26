@@ -38,7 +38,7 @@ jobs:
       matrix:
         include:
           # ── macOS ARM64 (Apple Silicon) ──
-          - os: macos-14
+          - os: macos-15
             platform: darwin-aarch64
             lib_filename: libmptcrypto.dylib
             cmake_lib_filename: libmpt-crypto.dylib
@@ -136,7 +136,7 @@ jobs:
           conan profile detect --force
           echo "==> Detected Conan profile:"
           conan profile show
-          conan remote add --index 0 xrplf https://conan.ripplex.io || true
+          conan remote add --index 0 xrplf https://conan.xrplf.org/repository/conan/ || true
 
       # ── Install dependencies via Conan ──
       #
