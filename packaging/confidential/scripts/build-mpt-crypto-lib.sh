@@ -64,6 +64,23 @@ fi
 # OpenSSL merged in) that we link into the CFFI extension, plus the link-libs
 # manifest listing the system libs to co-link.
 pushd "$SRC" >/dev/null
+# The pinned release adds the `xrplf` Conan remote at conan.ripplex.io, which
+# no longer resolves. Use conan.xrplf.org, the remote that upstream main uses.
+# The edit is in the cloned copy only, after the commit check above.
+OLD_REMOTE="https://conan.ripplex.io"
+NEW_REMOTE="https://conan.xrplf.org/repository/conan/"
+grep -qF "$OLD_REMOTE" ./.github/scripts/build-native-libs.sh || {
+  echo "ERROR: $OLD_REMOTE not found in build-native-libs.sh;" >&2
+  echo "       remove this remote override for the new mpt-crypto release." >&2
+  exit 1
+}
+sed -i.bak "s#${OLD_REMOTE}#${NEW_REMOTE}#" ./.github/scripts/build-native-libs.sh
+# The release's conan.lock pins an openssl/3.6.2 revision that no remote has.
+# Without the lockfile, Conan resolves the ranges in conanfile.py
+# (openssl/[>=3.5 <4], secp256k1/0.7.1) against the remote, so the dependency
+# versions can change between builds. Remove this when a release's lockfile
+# resolves on conan.xrplf.org.
+rm conan.lock
 if [ "$(uname -s)" = "Darwin" ]; then
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 fi
