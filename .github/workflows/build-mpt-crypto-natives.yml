@@ -107,6 +107,9 @@ jobs:
               exit 1
             fi
             echo "==> Verified ${MPT_REF} resolves to pinned commit ${PINNED_COMMIT}."
+            # The release's conan.lock pins an openssl/3.6.2 revision that no
+            # remote has. Mirrors packaging/confidential/scripts/build-mpt-crypto-lib.sh.
+            rm conan.lock
           else
             echo "==> WARNING: building custom ref '${MPT_REF}' (not the pinned" \
                  "release ${PINNED_VERSION}); skipping commit-SHA verification."
