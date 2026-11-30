@@ -75,6 +75,12 @@ grep -qF "$OLD_REMOTE" ./.github/scripts/build-native-libs.sh || {
   exit 1
 }
 sed -i.bak "s#${OLD_REMOTE}#${NEW_REMOTE}#" ./.github/scripts/build-native-libs.sh
+# The release's conan.lock pins an openssl/3.6.2 revision that no remote has.
+# Without the lockfile, Conan resolves the ranges in conanfile.py
+# (openssl/[>=3.5 <4], secp256k1/0.7.1) against the remote, so the dependency
+# versions can change between builds. Remove this when a release's lockfile
+# resolves on conan.xrplf.org.
+rm conan.lock
 if [ "$(uname -s)" = "Darwin" ]; then
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 fi
