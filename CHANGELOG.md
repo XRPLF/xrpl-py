@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Flags given as a dict now raise an `XRPLModelException` when a flag set to `True` is not valid for the transaction type, instead of being silently encoded as `Flags: 0` ([#1016](https://github.com/XRPLF/xrpl-py/issues/1016)). Use the `UPPER_SNAKE_CASE` names from the transaction's `FlagInterface`, not rippled-style names such as `tfImmediateOrCancel`.
 - `LoanSetFlag`, `LoanManageFlag` and `AMMClawbackFlag` are now exported, and `TF_INNER_BATCH_TXN` now works in dict form for every transaction type, so these flags take effect when given as a dict. `LoanPay` now accepts `TF_INNER_BATCH_TXN`, so a `LoanPay` can go in a `Batch`.
 - `LoanSet` and `VaultCreate` validation now rejects the values rippled rejects in preflight, and `LoanSet` reports a wrongly typed integer field as an `XRPLModelException` instead of a `TypeError`.
+- `drops_to_xrp` rejects a drops string with a fractional part, such as `"1e-3"` or `"15e-1"`, instead of returning a fraction of a drop.
 
 ## [[5.2.0]]
 
