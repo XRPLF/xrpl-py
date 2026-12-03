@@ -2,21 +2,27 @@
 
 Covers the control flow of ``submit_and_wait`` and ``_get_signed_tx`` -- blob
 decoding, the already-signed short-circuit, the missing-wallet guard, the
-fee-check and autofill toggles, and single- vs multi-sign selection -- with the
-network and signing sinks stubbed. Fee arithmetic and the sponsor/signer count
-threading are covered separately in ``test_sponsor_fee.py``.
+fee-check and autofill toggles, and single- vs multi-sign selection -- and the
+LastLedgerSequence expiry decision of ``_wait_for_final_transaction_outcome``,
+with the network and signing sinks stubbed. Fee arithmetic and the
+sponsor/signer count threading are covered separately in
+``test_sponsor_fee.py``.
 """
 
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 from xrpl.asyncio.transaction.reliable_submission import (
+    XRPLReliableSubmissionException,
     _get_signed_tx,
+    _wait_for_final_transaction_outcome,
     submit_and_wait,
 )
 from xrpl.constants import XRPLException
+from xrpl.models.response import Response, ResponseStatus
 
 _MODULE = "xrpl.asyncio.transaction.reliable_submission"
+_LAST_LEDGER_SEQUENCE = 100
 
 
 def _tx(*, signed: bool = False, signers=None) -> Mock:
@@ -161,3 +167,55 @@ class TestSubmitAndWait(IsolatedAsyncioTestCase):
 
         self.assertEqual(check_fee.await_args.kwargs["signers_count"], 2)
         self.assertEqual(autofill.await_args.kwargs["signers_count"], 2)
+
+
+def _tx_response(validated_in, latest_validated) -> Response:
+    """A `tx` response for a transaction validated in ledger ``validated_in``."""
+    if validated_in is None or validated_in > latest_validated:
+        return Response(status=ResponseStatus.ERROR, result={"error": "txnNotFound"})
+    return Response(
+        status=ResponseStatus.SUCCESS,
+        result={
+            "validated": True,
+            "ledger_index": validated_in,
+            "meta": {"TransactionResult": "tesSUCCESS"},
+        },
+    )
+
+
+class TestWaitForFinalTransactionOutcome(IsolatedAsyncioTestCase):
+    async def _wait(self, polls, validated_in):
+        """Poll once per entry of ``polls``, the latest validated ledger each time."""
+        ledgers = iter(polls)
+        latest = [None]
+
+        async def get_latest(_client):
+            latest[0] = next(ledgers)
+            return latest[0]
+
+        client = Mock()
+        client._request_impl = AsyncMock(
+            side_effect=lambda _req: _tx_response(validated_in, latest[0])
+        )
+        with (
+            patch(f"{_MODULE}._LEDGER_CLOSE_TIME", 0),
+            patch(f"{_MODULE}.get_latest_validated_ledger_sequence", new=get_latest),
+        ):
+            return await _wait_for_final_transaction_outcome(
+                "AB" * 32, client, "tesSUCCESS", _LAST_LEDGER_SEQUENCE
+            )
+
+    async def test_validated_in_last_ledger_sequence(self):
+        """Validated in exactly LastLedgerSequence is a success, not an expiry."""
+        response = await self._wait([99, 100], validated_in=100)
+        self.assertEqual(response.result["ledger_index"], _LAST_LEDGER_SEQUENCE)
+
+    async def test_validated_in_last_ledger_sequence_seen_late(self):
+        """Still a success when the first poll after it is already past it."""
+        response = await self._wait([99, 101], validated_in=100)
+        self.assertEqual(response.result["ledger_index"], _LAST_LEDGER_SEQUENCE)
+
+    async def test_expires_once_past_last_ledger_sequence(self):
+        """Not found and the latest validated ledger is past it: expired."""
+        with self.assertRaises(XRPLReliableSubmissionException):
+            await self._wait([99, 100, 101], validated_in=None)

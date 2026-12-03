@@ -39,6 +39,36 @@ _INTERMEDIATE_KEYPAIR_PADDING: Final[bytes] = (0).to_bytes(
 )
 
 
+def _der_integer(sig: bytes, offset: int) -> Tuple[int, int] | None:
+    # Matches rippled's sigPart: 0x02 <len> <minimal, positive, non-zero integer>.
+    if len(sig) - offset < 3 or sig[offset] != 0x02:
+        return None
+    length = sig[offset + 1]
+    start = offset + 2
+    if length < 1 or length > 33 or length > len(sig) - start:
+        return None
+    if sig[start] & 0x80:
+        return None
+    if sig[start] == 0 and (length == 1 or not sig[start + 1] & 0x80):
+        return None
+    return int.from_bytes(sig[start : start + length], "big"), start + length
+
+
+def _is_fully_canonical(sig: bytes) -> bool:
+    # Matches rippled's ecdsaCanonicality(sig) == FullyCanonical: strict DER,
+    # r and s below the group order, and low-S.
+    if len(sig) < 8 or len(sig) > 72 or sig[0] != 0x30 or sig[1] != len(sig) - 2:
+        return False
+    r_part = _der_integer(sig, 2)
+    if r_part is None:
+        return False
+    s_part = _der_integer(sig, r_part[1])
+    if s_part is None or s_part[1] != len(sig):
+        return False
+    r, s = r_part[0], s_part[0]
+    return r < _GROUP_ORDER and s <= _GROUP_ORDER - s
+
+
 class SECP256K1(CryptoImplementation):
     """
     Methods for using the ECDSA cryptographic system with the secp256k1
@@ -115,6 +145,8 @@ class SECP256K1(CryptoImplementation):
         Returns:
             Whether the message is valid for the given signature and public key.
         """
+        if not _is_fully_canonical(signature):
+            return False
         public_key_point = _CURVE.decode_point(bytes.fromhex(public_key))
         wrapped_public = ECPublicKey(public_key_point)
         return cast(

@@ -5,6 +5,8 @@ from __future__ import annotations
 from hashlib import sha512
 from typing import Tuple, Type, cast
 
+from Crypto.PublicKey import ECC
+from Crypto.Signature import eddsa
 from ecpy.curves import Curve  # type: ignore
 from ecpy.eddsa import EDDSA  # type: ignore
 from ecpy.keys import ECPrivateKey, ECPublicKey  # type: ignore
@@ -17,6 +19,12 @@ from xrpl.core.keypairs.helpers import sha512_first_half
 PREFIX: Final[str] = "ED"
 _CURVE: Final[Curve] = Curve.get_curve("Ed25519")
 _SIGNER: Final[EDDSA] = EDDSA(sha512)
+
+# RFC 8032 group order L and base point B.
+_GROUP_ORDER: Final[int] = 2**252 + 27742317777372353535851937790883648493
+_BASE_POINT: Final[ECC.EccPoint] = eddsa.import_public_key(
+    bytes.fromhex("58" + "66" * 31)
+).pointQ
 
 
 class ED25519(CryptoImplementation):
@@ -86,10 +94,25 @@ class ED25519(CryptoImplementation):
         Returns:
             Whether the message is valid for the given signature and public key.
         """
-        raw_public = public_key[len(PREFIX) :]
-        public_key_point = _CURVE.decode_point(bytes.fromhex(raw_public))
-        wrapped_public = ECPublicKey(public_key_point)
-        return cast(bool, _SIGNER.verify(message, signature, wrapped_public))
+        # Matches rippled (ed25519Canonical + ed25519-donna): S < L, then
+        # S*B - k*A must encode to exactly R. pycryptodome's own verify checks
+        # 8*S*B == 8*R + 8*k*A, which accepts signatures rippled rejects.
+        raw_public = bytes.fromhex(public_key[len(PREFIX) :])
+        try:
+            if len(signature) != 64 or len(raw_public) != 32:
+                return False
+            s = int.from_bytes(signature[32:], "little")
+            if s >= _GROUP_ORDER:
+                return False
+            neg_a = -eddsa.import_public_key(raw_public).pointQ
+            k_hash = sha512(signature[:32] + raw_public + message).digest()
+        except (ValueError, TypeError):
+            return False
+        k = int.from_bytes(k_hash, "little") % _GROUP_ORDER
+        # Negate A before multiplying: pycryptodome can't copy the order-2 point,
+        # which k*A can be when A has a small-order component.
+        check_r = _BASE_POINT * s + neg_a * k
+        return ECC.EccKey(point=check_r).export_key(format="raw") == signature[:32]
 
     @classmethod
     def _public_key_to_str(cls: Type[Self], key: ECPublicKey) -> str:
