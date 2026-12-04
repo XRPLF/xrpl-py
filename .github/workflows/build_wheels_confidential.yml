@@ -67,7 +67,7 @@ jobs:
           - { os: macos-15-intel,   label: macos-x86_64 }
           - { os: windows-2022,     label: windows-amd64 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ inputs.git_ref || github.ref }}
@@ -83,14 +83,14 @@ jobs:
       # Linux/macOS, prebuilt fetch on Windows) and the repair step
       # (auditwheel / delocate / delvewheel) from packaging/confidential config.
       - name: Build wheels
-        uses: pypa/cibuildwheel@v2.21
+        uses: pypa/cibuildwheel@v4.3
         with:
           package-dir: packaging/confidential
           output-dir: wheelhouse
         env:
           CIBW_ARCHS: auto          # native arch per runner (incl. linux aarch64)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: confidential-wheels-${{ matrix.label }}
           path: wheelhouse/*.whl
@@ -100,7 +100,7 @@ jobs:
     name: sdist
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.git_ref || github.ref }}
       # Same host-side staging as the wheel job: the sdist build is isolated to
@@ -110,7 +110,7 @@ jobs:
         shell: bash
         run: bash packaging/confidential/scripts/stage-source.sh
       - run: pipx run build --sdist --outdir dist packaging/confidential
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: confidential-sdist
           path: dist/*.tar.gz
@@ -125,7 +125,7 @@ jobs:
     permissions:
       id-token: write                     # PyPI Trusted Publishing (OIDC)
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: confidential-*
           path: dist
