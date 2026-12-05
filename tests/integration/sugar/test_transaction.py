@@ -479,6 +479,67 @@ class TestSubmitAndWait(IntegrationTestCase):
     @test_async_and_sync(
         globals(),
         [
+            "xrpl.transaction.autofill_and_sign",
+            "xrpl.transaction.submit_and_wait",
+            "xrpl.ledger.get_latest_validated_ledger_sequence",
+        ],
+    )
+    async def test_submit_and_wait_included_in_last_ledger_sequence(self, client):
+        # LastLedgerSequence is the *highest* ledger index a transaction can appear
+        # in (inclusive), so a transaction validated in exactly that ledger must be
+        # reported as a success, not as an expiry. See
+        # https://xrpl.org/docs/concepts/transactions/reliable-transaction-submission#lastledgersequence
+        last_ledger_sequence = await get_latest_validated_ledger_sequence(client) + 1
+        payment = Payment(
+            account=ACCOUNT,
+            amount="100",
+            destination=DESTINATION,
+            last_ledger_sequence=last_ledger_sequence,
+        )
+        # sign up front so the submit lands before the ledger below closes
+        payment_signed = await autofill_and_sign(payment, client, WALLET)
+
+        await accept_ledger_async(delay=1)
+        response = await submit_and_wait(payment_signed, client)
+        # Confirm the transaction was indeed validated in exactly in
+        # LastLedgerSequence ledger.
+        self.assertTrue(response.result["validated"])
+        self.assertEqual(response.result["meta"]["TransactionResult"], "tesSUCCESS")
+        self.assertEqual(response.result["ledger_index"], last_ledger_sequence)
+
+    @test_async_and_sync(
+        globals(),
+        [
+            "xrpl.transaction.autofill_and_sign",
+            "xrpl.transaction.submit_and_wait",
+            "xrpl.ledger.get_latest_validated_ledger_sequence",
+        ],
+    )
+    async def test_submit_and_wait_last_ledger_sequence_seen_late(self, client):
+        # The transaction validates in its LastLedgerSequence ledger, and one more
+        # ledger validates before the first poll, so that poll already sees a ledger
+        # past LastLedgerSequence. The transaction must still be looked up and
+        # reported as a success.
+        last_ledger_sequence = await get_latest_validated_ledger_sequence(client) + 1
+        payment = Payment(
+            account=ACCOUNT,
+            amount="100",
+            destination=DESTINATION,
+            last_ledger_sequence=last_ledger_sequence,
+        )
+        payment_signed = await autofill_and_sign(payment, client, WALLET)
+
+        # both closes land before the first poll, about 1 second after the submit
+        await accept_ledger_async(delay=0.4)
+        await accept_ledger_async(delay=0.7)
+        response = await submit_and_wait(payment_signed, client)
+        self.assertTrue(response.result["validated"])
+        self.assertEqual(response.result["meta"]["TransactionResult"], "tesSUCCESS")
+        self.assertEqual(response.result["ledger_index"], last_ledger_sequence)
+
+    @test_async_and_sync(
+        globals(),
+        [
             "xrpl.transaction.submit_and_wait",
         ],
     )

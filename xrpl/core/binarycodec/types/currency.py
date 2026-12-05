@@ -6,7 +6,11 @@ from typing import Optional, Type
 
 from typing_extensions import Final, Self
 
-from xrpl.constants import HEX_CURRENCY_REGEX, ISO_CURRENCY_REGEX
+from xrpl.constants import (
+    HEX_CURRENCY_REGEX,
+    ISO_CURRENCY_REGEX,
+    STANDARD_FORMAT_HEX_REGEX,
+)
 from xrpl.core.binarycodec.exceptions import XRPLBinaryCodecException
 from xrpl.core.binarycodec.types.hash160 import Hash160
 
@@ -82,16 +86,20 @@ class Currency(Hash160):
             super().__init__(bytes(self.LENGTH))
 
         code_bytes = self.buffer[12:15]
-        # Determine whether this currency code is in standard or nonstandard format:
-        # https://xrpl.org/currency-formats.html#nonstandard-currency-codes
-        if self.buffer[0] != 0:
-            # non-standard currency
-            self._iso = None
-        elif self.buffer.hex() == "0" * 40:  # all 0s
+        # Determine whether this currency code is in standard or nonstandard format.
+        # The standard format requires bytes 0-11 and 15-19 to all be zero.
+        # We validate the entire 40-char hex string at once (mirroring rippled's
+        # kSIsoBits mask and xrpl.js STANDARD_FORMAT_HEX_REGEX) to avoid the class
+        # of bug where only a subset of the reserved bytes is inspected (DGE-7416).
+        hex_str = self.buffer.hex()
+        if hex_str == "0" * 40:
             # the special case for literal XRP
             self._iso = "XRP"
-        else:
+        elif STANDARD_FORMAT_HEX_REGEX.fullmatch(hex_str):
+            # bytes 0-11 and 15-19 confirmed zero; extract ISO code from bytes 12-14
             self._iso = _iso_code_from_hex(code_bytes)
+        else:
+            self._iso = None
 
     @classmethod
     def from_value(cls: Type[Self], value: str) -> Self:
