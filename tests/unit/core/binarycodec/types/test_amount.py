@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import xrpl.core.binarycodec.types.amount as amount
 from tests.unit.core.binarycodec.types.test_serialized_type import (
@@ -83,6 +83,18 @@ XRP_CASES = [
     ["100000000000000000", "416345785D8A0000"],
 ]
 
+# A field on the signed-XRP allowlist; only these accept a negative XRP amount.
+_SIGNED_XRP_FIELD = "FeeAmountDelta"
+
+# [XRP value, hex encoding] for a signed field. The "is positive" bit is cleared
+# rather than two's complement, so the magnitude bytes match the positive case.
+SIGNED_XRP_CASES = [
+    ["100", "4000000000000064"],
+    ["-100", "0000000000000064"],
+    ["100000000000000000", "416345785D8A0000"],
+    ["-100000000000000000", "016345785D8A0000"],
+]
+
 # [MPT dict, expected serialized hex]
 MPT_CASES = [
     [
@@ -109,6 +121,8 @@ class TestAmount(TestSerializedType):
 
         amount.verify_xrp_value(valid_zero)
         amount.verify_xrp_value(valid_amount)
+        # A negative amount is valid only when explicitly allowed.
+        amount.verify_xrp_value("-1000", allow_negative=True)
 
     def test_assert_xrp_is_valid_raises(self):
         invalid_amount_large = "1e20"
@@ -130,6 +144,21 @@ class TestAmount(TestSerializedType):
             amount.verify_xrp_value,
             invalid_amount_decimal,
         )
+
+    def test_assert_xrp_rejects_negative_by_default(self):
+        """A negative amount raises unless the caller opts in."""
+        self.assertRaises(XRPLBinaryCodecException, amount.verify_xrp_value, "-1000")
+
+    def test_assert_xrp_allow_negative_still_range_checks(self):
+        """Opting into signed XRP must not widen the accepted magnitude."""
+        for invalid_negative in ("-1e20", "-1e-7", "-1.234"):
+            with self.subTest(value=invalid_negative):
+                self.assertRaises(
+                    XRPLBinaryCodecException,
+                    amount.verify_xrp_value,
+                    invalid_negative,
+                    True,
+                )
 
     def test_assert_iou_is_valid(self):
         # { zero, pos, negative } * fractional, large, small
@@ -309,6 +338,59 @@ class TestAmount(TestSerializedType):
                 f"numerically unequal to input {original_value!r}",
             )
 
+    def test_iou_to_json_ignores_ambient_decimal_context(self):
+        """Regression test: ``to_json`` must decode IOU amounts deterministically
+        regardless of the caller's ambient decimal context precision.
+
+        The decode path builds the ``Decimal`` directly from the mantissa and
+        exponent string, which is exact and ignores the ambient context, so no
+        arithmetic needs to run under a guarded precision. Without this, e.g.
+        multiplying the decoded 16-digit mantissa by the power-of-ten exponent
+        would run under whatever precision the host process has configured,
+        silently rounding the value (e.g. ``1234567890123456`` ->
+        ``1234570000000000`` at ``prec=6``)."""
+        issuer = "rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw"
+        # A 16-significant-digit IOU value: the maximum the wire format carries
+        # and well above the narrowed precisions exercised below.
+        full_precision_value = "1234567890123456"
+        iou_dict = {
+            "value": full_precision_value,
+            "currency": "USD",
+            "issuer": issuer,
+        }
+        amount_object = amount.Amount.from_value(iou_dict)
+
+        # Decode under a range of narrowed ambient precisions; every one must
+        # still reconstruct the exact canonical value.
+        for prec in (1, 6, 10, 15, 28):
+            with localcontext() as ctx:
+                ctx.prec = prec
+                round_tripped = amount_object.to_json()
+                self.assertEqual(
+                    round_tripped["value"],
+                    full_precision_value,
+                    f"to_json corrupted the value under ambient prec={prec}",
+                )
+                self.assertEqual(round_tripped["currency"], "USD")
+                self.assertEqual(round_tripped["issuer"], issuer)
+
+    def test_iou_to_json_round_trips_range_extremes(self):
+        """Regression test: ``to_json`` must decode IOU values at the extremes
+        of the representable range (wire exponents near -96 and 80) without
+        raising ``decimal.Overflow``."""
+        issuer = "rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw"
+        cases = [
+            ("9999999999999999e80", "9999999999999999" + "0" * 80),
+            ("-9999999999999999e80", "-9999999999999999" + "0" * 80),
+            ("1000000000000000e-96", "0." + "0" * 80 + "1"),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                amount_object = amount.Amount.from_value(
+                    {"value": value, "currency": "USD", "issuer": issuer}
+                )
+                self.assertEqual(amount_object.to_json()["value"], expected)
+
     def test_from_value_xrp(self):
         for json, serialized in XRP_CASES:
             amount_object = amount.Amount.from_value(json)
@@ -330,6 +412,79 @@ class TestAmount(TestSerializedType):
             parser = BinaryParser(serialized)
             amount_object = amount.Amount.from_parser(parser)
             self.assertEqual(amount_object.to_json(), json)
+
+    def test_from_value_signed_xrp(self):
+        """A signed field encodes both signs; the magnitude bytes are identical."""
+        for value, serialized in SIGNED_XRP_CASES:
+            with self.subTest(value=value):
+                amount_object = amount.Amount.from_value(value, _SIGNED_XRP_FIELD)
+                self.assertEqual(amount_object.to_hex(), serialized)
+
+    def test_negative_xrp_rejected_off_the_allowlist(self):
+        """Only allowlisted fields accept a negative XRP amount."""
+        # Default field: rejected, as it was before signed deltas existed.
+        self.assertRaises(XRPLBinaryCodecException, amount.Amount.from_value, "-100")
+        # A non-allowlisted named field is rejected too.
+        self.assertRaises(
+            XRPLBinaryCodecException, amount.Amount.from_value, "-100", "Amount"
+        )
+
+    def test_xrp_extremes(self):
+        """Both signs at 1 drop and at the maximum, and one drop past it."""
+        max_drops = "100000000000000000"
+        over_max = "100000000000000001"
+
+        for value, expected_hex in (
+            ("1", "4000000000000001"),
+            ("-1", "0000000000000001"),
+            (max_drops, "416345785D8A0000"),
+            ("-" + max_drops, "016345785D8A0000"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    amount.Amount.from_value(value, _SIGNED_XRP_FIELD).to_hex(),
+                    expected_hex,
+                )
+
+        # ``from_value`` runs inside IOU_DECIMAL_CONTEXT, whose 16-digit
+        # precision rounds ``over_max`` down to the maximum unless the magnitude
+        # is taken with a context-independent operation.
+        for value in (over_max, "-" + over_max):
+            with self.subTest(value=value):
+                self.assertRaises(
+                    XRPLBinaryCodecException,
+                    amount.Amount.from_value,
+                    value,
+                    _SIGNED_XRP_FIELD,
+                )
+
+    def test_xrp_zero_is_never_negative(self):
+        """Zero has no sign on the wire: the "is positive" bit is always set."""
+        positive_zero = "4000000000000000"
+        self.assertEqual(
+            amount.Amount.from_value("0", _SIGNED_XRP_FIELD).to_hex(), positive_zero
+        )
+        self.assertEqual(
+            amount.Amount.from_value("-0", _SIGNED_XRP_FIELD).to_hex(), positive_zero
+        )
+
+    def test_xrp_round_trip_signed(self):
+        """Encoding then decoding a signed XRP amount returns the original string."""
+        for value in (
+            "0",
+            "1",
+            "-1",
+            "100",
+            "-100",
+            "20000000",
+            "-20000000",
+            "100000000000000000",
+            "-100000000000000000",
+        ):
+            with self.subTest(value=value):
+                serialized = amount.Amount.from_value(value, _SIGNED_XRP_FIELD)
+                decoded = amount.Amount.from_parser(BinaryParser(serialized.to_hex()))
+                self.assertEqual(decoded.to_json(), value)
 
     def test_to_json_mpt(self):
         for json, serialized in MPT_CASES:

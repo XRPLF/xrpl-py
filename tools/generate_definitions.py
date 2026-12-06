@@ -59,7 +59,7 @@ transactions_file = func(sys.argv[1], "include/xrpl/protocol/detail/transactions
 # Translate from rippled string format to what the binary codecs expect
 def _translate(inp: str) -> str:
     if re.match(r"^UINT", inp):
-        if re.search(r"256|160|128|192", inp):
+        if re.search(r"256|160|128|192|384|512", inp):
             return inp.replace("UINT", "Hash")
         else:
             return inp.replace("UINT", "UInt")
@@ -104,8 +104,7 @@ _add_line("{")
 _add_line('  "FIELDS": [')
 
 # The ones that are harder to parse directly from SField.cpp
-_add_line(
-    """    [
+_add_line("""    [
       "Generic",
       {
         "isSerialized": false,
@@ -164,8 +163,7 @@ _add_line(
         "nth": 259,
         "type": "Amount"
       }
-    ],"""
-)
+    ],""")
 
 # Parse STypes
 # Example line:

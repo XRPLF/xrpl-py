@@ -1,12 +1,15 @@
 from tests.integration.integration_test_case import IntegrationTestCase
 from tests.integration.it_utils import (
     LEDGER_ACCEPT_REQUEST,
+    advance_ledger_past_close_time_async,
     fund_wallet_async,
+    get_validated_close_time_async,
     sign_and_reliable_submission_async,
     test_async_and_sync,
 )
-from xrpl.asyncio.transaction import autofill_and_sign, submit
-from xrpl.core.binarycodec import encode_for_signing
+from xrpl.asyncio.transaction import autofill, autofill_and_sign, submit
+from xrpl.asyncio.transaction.main import sign as sign_transaction
+from xrpl.core.binarycodec import encode_for_signing_counterparty
 from xrpl.core.keypairs.main import sign
 from xrpl.models import (
     AccountObjects,
@@ -32,6 +35,7 @@ from xrpl.models.requests.account_objects import AccountObjectType
 from xrpl.models.requests.tx import Tx
 from xrpl.models.response import ResponseStatus
 from xrpl.models.transactions.loan_manage import LoanManageFlag
+from xrpl.models.transactions.loan_pay import LoanPayFlag
 from xrpl.models.transactions.loan_set import CounterpartySignature
 from xrpl.models.transactions.mptoken_authorize import MPTokenAuthorize
 from xrpl.models.transactions.mptoken_issuance_create import (
@@ -39,9 +43,10 @@ from xrpl.models.transactions.mptoken_issuance_create import (
     MPTokenIssuanceCreateFlag,
 )
 from xrpl.models.transactions.signer_list_set import SignerEntry, SignerListSet
-from xrpl.models.transactions.vault_create import WithdrawalPolicy
+from xrpl.models.transactions.vault_create import VaultKind, WithdrawalPolicy
 from xrpl.transaction import (
     combine_loanset_counterparty_signers,
+    multisign,
     sign_loan_set_by_counterparty,
 )
 from xrpl.wallet import Wallet
@@ -61,12 +66,22 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         borrower_wallet = Wallet.create()
         await fund_wallet_async(borrower_wallet)
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault. Under LendingProtocolV1_1 a LoanBroker
+        # can only be attached to a close-ended vault, which requires both a
+        # subscription_date and a redemption_date. These are ledger close times, so
+        # derive them from the latest validated ledger (the standalone clock is not in
+        # sync with the local system clock).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=XRP(),
             assets_maximum="1000",
             withdrawal_policy=WithdrawalPolicy.VAULT_STRATEGY_FIRST_COME_FIRST_SERVE,
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -112,6 +127,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # transaction and the requested principal (excluding fees) is transferred to
         # the Borrower.
 
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,
@@ -125,7 +145,7 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
 
         # borrower agrees to the terms of the loan
         borrower_txn_signature = sign(
-            encode_for_signing(loan_issuer_signed_txn.to_xrpl()),
+            encode_for_signing_counterparty(loan_issuer_signed_txn.to_xrpl()),
             borrower_wallet.private_key,
         )
 
@@ -155,6 +175,9 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         )
         self.assertEqual(len(response.result["account_objects"]), 1)
         LOAN_ID = response.result["account_objects"][0]["index"]
+        next_payment_due_date = response.result["account_objects"][0][
+            "NextPaymentDueDate"
+        ]
 
         # Delete the Loan object
         tx = LoanDelete(
@@ -166,6 +189,12 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # Loan cannot be deleted until all the remaining payments are completed
         self.assertEqual(response.result["engine_result"], "tecHAS_OBLIGATIONS")
 
+        # Advance the ledger past the loan's first payment due date so the loan
+        # becomes overdue. Under LendingProtocolV1_1 (fixCleanup3_4_0) a loan can
+        # only be impaired once a payment is late; otherwise LoanManage returns
+        # tecTOO_SOON.
+        await advance_ledger_past_close_time_async(next_payment_due_date, client)
+
         # Test the LoanManage transaction
         tx = LoanManage(
             account=loan_issuer.address,
@@ -176,11 +205,14 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Test the LoanPay transaction
+        # Test the LoanPay transaction. The loan is now overdue, so the payment
+        # must set the late-payment flag; a normal LoanPay on an overdue loan
+        # returns tecEXPIRED under LendingProtocolV1_1.
         tx = LoanPay(
             account=borrower_wallet.address,
             loan_id=LOAN_ID,
             amount="100",
+            flags=LoanPayFlag.TF_LOAN_LATE_PAYMENT,
         )
         response = await sign_and_reliable_submission_async(tx, borrower_wallet, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -218,12 +250,22 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault. Under LendingProtocolV1_1 a LoanBroker
+        # can only be attached to a close-ended vault, which requires both a
+        # subscription_date and a redemption_date. These are ledger close times, so
+        # derive them from the latest validated ledger (the standalone clock is not in
+        # sync with the local system clock).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=XRP(),
             assets_maximum="1000",
             withdrawal_policy=WithdrawalPolicy.VAULT_STRATEGY_FIRST_COME_FIRST_SERVE,
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -269,6 +311,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # transaction and the requested principal (excluding fees) is transferred to
         # the Borrower.
 
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,
@@ -289,7 +336,7 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
 
         # Step-5.B: borrower agrees to the terms of the loan
         borrower_txn_signature = sign(
-            encode_for_signing(loan_issuer_signed_txn.to_xrpl()),
+            encode_for_signing_counterparty(loan_issuer_signed_txn.to_xrpl()),
             borrower_wallet.private_key,
         )
 
@@ -320,6 +367,109 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(len(response.result["account_objects"]), 1)
 
     @test_async_and_sync(
+        globals(), ["xrpl.transaction.autofill", "xrpl.transaction.submit"]
+    )
+    async def test_loan_set_txn_multisigned_loan_broker(self, client):
+        loan_issuer = Wallet.create()
+        await fund_wallet_async(loan_issuer)
+        depositor_wallet = Wallet.create()
+        await fund_wallet_async(depositor_wallet)
+        borrower_wallet = Wallet.create()
+        await fund_wallet_async(borrower_wallet)
+        issuer_signers = [Wallet.create(), Wallet.create()]
+        borrower_signers = [Wallet.create(), Wallet.create()]
+
+        # Both sides are multisigned: the loan broker signs the LoanSet with Signers
+        # and the borrower co-signs with CounterpartySignature.Signers.
+        for wallet, signers in [
+            (loan_issuer, issuer_signers),
+            (borrower_wallet, borrower_signers),
+        ]:
+            tx = SignerListSet(
+                account=wallet.address,
+                signer_quorum=len(signers),
+                signer_entries=[
+                    SignerEntry(account=signer.address, signer_weight=1)
+                    for signer in signers
+                ],
+            )
+            response = await sign_and_reliable_submission_async(tx, wallet, client)
+            self.assertEqual(response.result["engine_result"], "tesSUCCESS")
+
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        tx = VaultCreate(
+            account=loan_issuer.address,
+            asset=XRP(),
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=subscription_date + 86400,
+        )
+        response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
+        self.assertEqual(response.result["engine_result"], "tesSUCCESS")
+        account_objects_response = await client.request(
+            AccountObjects(account=loan_issuer.address, type=AccountObjectType.VAULT)
+        )
+        VAULT_ID = account_objects_response.result["account_objects"][0]["index"]
+
+        tx = LoanBrokerSet(account=loan_issuer.address, vault_id=VAULT_ID)
+        response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
+        self.assertEqual(response.result["engine_result"], "tesSUCCESS")
+        response = await client.request(
+            AccountObjects(
+                account=loan_issuer.address, type=AccountObjectType.LOAN_BROKER
+            )
+        )
+        LOAN_BROKER_ID = response.result["account_objects"][0]["index"]
+
+        tx = VaultDeposit(
+            account=depositor_wallet.address, vault_id=VAULT_ID, amount="100"
+        )
+        response = await sign_and_reliable_submission_async(
+            tx, depositor_wallet, client
+        )
+        self.assertEqual(response.result["engine_result"], "tesSUCCESS")
+
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
+        loan_set = await autofill(
+            LoanSet(
+                account=loan_issuer.address,
+                loan_broker_id=LOAN_BROKER_ID,
+                principal_requested="100",
+                counterparty=borrower_wallet.address,
+            ),
+            client,
+            signers_count=len(issuer_signers),
+        )
+        issuer_signed = multisign(
+            loan_set,
+            [
+                sign_transaction(loan_set, signer, multisign=True)
+                for signer in issuer_signers
+            ],
+        )
+
+        combined = combine_loanset_counterparty_signers(
+            [
+                sign_loan_set_by_counterparty(signer, issuer_signed, multisign=True).tx
+                for signer in borrower_signers
+            ]
+        )
+
+        response = await submit(combined.tx, client, fail_hard=True)
+        self.assertEqual(response.result["engine_result"], "tesSUCCESS")
+        await client.request(LEDGER_ACCEPT_REQUEST)
+
+        response = await client.request(
+            AccountObjects(account=borrower_wallet.address, type=AccountObjectType.LOAN)
+        )
+        self.assertEqual(len(response.result["account_objects"]), 1)
+        self.assertEqual(
+            response.result["account_objects"][0]["LoanBrokerID"], LOAN_BROKER_ID
+        )
+
+    @test_async_and_sync(
         globals(), ["xrpl.transaction.autofill_and_sign", "xrpl.transaction.submit"]
     )
     async def test_loan_set_txn_counterparty_is_loan_broker_owner(self, client):
@@ -329,12 +479,22 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         depositor_wallet = Wallet.create()
         await fund_wallet_async(depositor_wallet)
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault. Under LendingProtocolV1_1 a LoanBroker
+        # can only be attached to a close-ended vault, which requires both a
+        # subscription_date and a redemption_date. These are ledger close times, so
+        # derive them from the latest validated ledger (the standalone clock is not in
+        # sync with the local system clock).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=XRP(),
             assets_maximum="1000",
             withdrawal_policy=WithdrawalPolicy.VAULT_STRATEGY_FIRST_COME_FIRST_SERVE,
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -382,6 +542,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # the Borrower.
         borrower_wallet: Wallet = loan_issuer
 
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,
@@ -402,7 +567,7 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
 
         # Step-5.B: borrower agrees to the terms of the loan
         borrower_txn_signature = sign(
-            encode_for_signing(loan_issuer_signed_txn.to_xrpl()),
+            encode_for_signing_counterparty(loan_issuer_signed_txn.to_xrpl()),
             borrower_wallet.private_key,
         )
 
@@ -502,12 +667,19 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault (see the XRP lifecycle test for why the
+        # dates are derived from the latest validated ledger close time).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=IssuedCurrency(currency="USD", issuer=loan_issuer.address),
             assets_maximum="10000",
             withdrawal_policy=WithdrawalPolicy.VAULT_STRATEGY_FIRST_COME_FIRST_SERVE,
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -555,6 +727,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # Step-5: The Loan Broker and Borrower create a Loan object with a LoanSet
         # transaction and the requested principal (excluding fees) is transferred to
         # the Borrower.
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,
@@ -568,7 +745,7 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
 
         # borrower agrees to the terms of the loan
         borrower_txn_signature = sign(
-            encode_for_signing(loan_issuer_signed_txn.to_xrpl()),
+            encode_for_signing_counterparty(loan_issuer_signed_txn.to_xrpl()),
             borrower_wallet.private_key,
         )
 
@@ -598,6 +775,9 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         )
         self.assertEqual(len(response.result["account_objects"]), 1)
         LOAN_ID = response.result["account_objects"][0]["index"]
+        next_payment_due_date = response.result["account_objects"][0][
+            "NextPaymentDueDate"
+        ]
 
         # Delete the Loan object
         tx = LoanDelete(
@@ -609,6 +789,12 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # Loan cannot be deleted until all the remaining payments are completed
         self.assertEqual(response.result["engine_result"], "tecHAS_OBLIGATIONS")
 
+        # Advance the ledger past the loan's first payment due date so the loan
+        # becomes overdue. Under LendingProtocolV1_1 (fixCleanup3_4_0) a loan can
+        # only be impaired once a payment is late; otherwise LoanManage returns
+        # tecTOO_SOON.
+        await advance_ledger_past_close_time_async(next_payment_due_date, client)
+
         # Test the LoanManage transaction
         tx = LoanManage(
             account=loan_issuer.address,
@@ -619,13 +805,16 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Test the LoanPay transaction
+        # Test the LoanPay transaction. The loan is now overdue, so the payment
+        # must set the late-payment flag; a normal LoanPay on an overdue loan
+        # returns tecEXPIRED under LendingProtocolV1_1.
         tx = LoanPay(
             account=borrower_wallet.address,
             loan_id=LOAN_ID,
             amount=IssuedCurrencyAmount(
                 currency="USD", issuer=loan_issuer.address, value="100"
             ),
+            flags=LoanPayFlag.TF_LOAN_LATE_PAYMENT,
         )
         response = await sign_and_reliable_submission_async(tx, borrower_wallet, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -709,10 +898,17 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault (see the XRP lifecycle test for why the
+        # dates are derived from the latest validated ledger close time).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=MPTCurrency(mpt_issuance_id=MPT_ISSUANCE_ID),
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -758,6 +954,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # Step-5: The Loan Broker and Borrower create a Loan object with a LoanSet
         # transaction and the requested principal (excluding fees) is transferred to
         # the Borrower.
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,
@@ -771,7 +972,7 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
 
         # borrower agrees to the terms of the loan
         borrower_txn_signature = sign(
-            encode_for_signing(loan_issuer_signed_txn.to_xrpl()),
+            encode_for_signing_counterparty(loan_issuer_signed_txn.to_xrpl()),
             borrower_wallet.private_key,
         )
 
@@ -801,6 +1002,9 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         )
         self.assertEqual(len(response.result["account_objects"]), 1)
         LOAN_ID = response.result["account_objects"][0]["index"]
+        next_payment_due_date = response.result["account_objects"][0][
+            "NextPaymentDueDate"
+        ]
 
         # Delete the Loan object
         tx = LoanDelete(
@@ -812,6 +1016,12 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         # Loan cannot be deleted until all the remaining payments are completed
         self.assertEqual(response.result["engine_result"], "tecHAS_OBLIGATIONS")
 
+        # Advance the ledger past the loan's first payment due date so the loan
+        # becomes overdue. Under LendingProtocolV1_1 (fixCleanup3_4_0) a loan can
+        # only be impaired once a payment is late; otherwise LoanManage returns
+        # tecTOO_SOON.
+        await advance_ledger_past_close_time_async(next_payment_due_date, client)
+
         # Test the LoanManage transaction
         tx = LoanManage(
             account=loan_issuer.address,
@@ -822,11 +1032,14 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Test the LoanPay transaction
+        # Test the LoanPay transaction. The loan is now overdue, so the payment
+        # must set the late-payment flag; a normal LoanPay on an overdue loan
+        # returns tecEXPIRED under LendingProtocolV1_1.
         tx = LoanPay(
             account=borrower_wallet.address,
             loan_id=LOAN_ID,
             amount=MPTAmount(mpt_issuance_id=MPT_ISSUANCE_ID, value="100"),
+            flags=LoanPayFlag.TF_LOAN_LATE_PAYMENT,
         )
         response = await sign_and_reliable_submission_async(tx, borrower_wallet, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -845,12 +1058,22 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         borrower_wallet = Wallet.create()
         await fund_wallet_async(borrower_wallet)
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault. Under LendingProtocolV1_1 a LoanBroker
+        # can only be attached to a close-ended vault, which requires both a
+        # subscription_date and a redemption_date. These are ledger close times, so
+        # derive them from the latest validated ledger (the standalone clock is not in
+        # sync with the local system clock).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=XRP(),
             assets_maximum="1000",
             withdrawal_policy=WithdrawalPolicy.VAULT_STRATEGY_FIRST_COME_FIRST_SERVE,
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -892,6 +1115,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
         # Step-4: Loan issuer signs the LoanSet transaction
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,
@@ -969,12 +1197,22 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
-        # Step-1: Create a vault
+        # Step-1: Create a close-ended vault. Under LendingProtocolV1_1 a LoanBroker
+        # can only be attached to a close-ended vault, which requires both a
+        # subscription_date and a redemption_date. These are ledger close times, so
+        # derive them from the latest validated ledger (the standalone clock is not in
+        # sync with the local system clock).
+        close_time = await get_validated_close_time_async(client)
+        subscription_date = close_time + 10
+        redemption_date = subscription_date + 86400
         tx = VaultCreate(
             account=loan_issuer.address,
             asset=XRP(),
             assets_maximum="1000",
             withdrawal_policy=WithdrawalPolicy.VAULT_STRATEGY_FIRST_COME_FIRST_SERVE,
+            vault_kind=VaultKind.CLOSED,
+            subscription_date=subscription_date,
+            redemption_date=redemption_date,
         )
         response = await sign_and_reliable_submission_async(tx, loan_issuer, client)
         self.assertEqual(response.status, ResponseStatus.SUCCESS)
@@ -1016,6 +1254,11 @@ class TestLendingProtocolLifecycle(IntegrationTestCase):
         self.assertEqual(response.result["engine_result"], "tesSUCCESS")
 
         # Step-4: Loan issuer signs the LoanSet transaction
+        # Advance the ledger into the vault's Investment phase before creating the
+        # loan. LendingProtocolV1_1 only accepts a LoanSet while the close-ended vault
+        # is in its Investment phase (subscription_date < close_time < redemption_date).
+        await advance_ledger_past_close_time_async(subscription_date, client)
+
         loan_issuer_signed_txn = await autofill_and_sign(
             LoanSet(
                 account=loan_issuer.address,

@@ -7,8 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [[Unreleased]]
 
+### Fixed
+
+- `autofill` now gives `VaultCreate` the network base fee instead of one owner reserve (0.2 XRP on Mainnet). rippled has charged `VaultCreate` the base fee since 3.0.0 ([XRPLF/rippled#5954](https://github.com/XRPLF/rippled/pull/5954)).
+- `sign_loan_set_by_counterparty` and `combine_loanset_counterparty_signers` now accept a `LoanSet` whose `Account` is multisigned. They previously raised `Transaction must be first signed by first party.` because they only looked for a `TxnSignature`, so a loan broker with a signer list could not originate a loan. They now also reject an `Account` signature that rippled rejects: a `TxnSignature` without a `SigningPubKey`, or `Signers` alongside a `SigningPubKey` or `TxnSignature`.
+- `submit` and `sign_and_submit` now raise an `XRPLException`, and `submit_and_wait` an `XRPLReliableSubmissionException`, naming `CounterpartySignature` and `sign_loan_set_by_counterparty` when a `LoanSet` is submitted without the counterparty's signature. rippled rejects such a LoanSet with `temBAD_SIGNER` and the unrelated message `No signer may duplicate account or other signers`.
+- Flags given as a dict now raise an `XRPLModelException` when a flag set to `True` is not valid for the transaction type, instead of being silently encoded as `Flags: 0` ([#1016](https://github.com/XRPLF/xrpl-py/issues/1016)). Use the `UPPER_SNAKE_CASE` names from the transaction's `FlagInterface`, not rippled-style names such as `tfImmediateOrCancel`.
+- `LoanSetFlag`, `LoanManageFlag` and `AMMClawbackFlag` are now exported, and `TF_INNER_BATCH_TXN` now works in dict form for every transaction type, so these flags take effect when given as a dict. `LoanPay` now accepts `TF_INNER_BATCH_TXN`, so a `LoanPay` can go in a `Batch`.
+- `LoanSet` and `VaultCreate` validation now rejects the values rippled rejects in preflight, and `LoanSet` reports a wrongly typed integer field as an `XRPLModelException` instead of a `TypeError`.
+- Fixed two signature-malleability issues in `xrpl.core.keypairs.is_valid_message`. An Ed25519 signature with a non-canonical scalar (`S >= L`) or verified against a small-order public key, and a secp256k1 signature with a non-minimal (non-BIP 66) DER encoding or a high `S` value were accepted as valid even though rippled rejects them. `is_valid_message` now applies rippled's own canonicality rules before verifying, so it agrees with rippled (and `channel_verify`), closing an off-chain trust-boundary divergence. Key derivation and signing are unchanged.
+- Fixed `Currency` codec misclassifying malformed ISO-look-alike currency codes as standard ISO format. Previously, only `buffer[0]` was checked; codes with nonzero reserved bytes outside position 0 (e.g. `0000000000000000000000005553440000000001`) were incorrectly returned as the ISO label (e.g. `"USD"`) instead of the raw 40-char hex string. The fix validates the entire reserved-byte region at once, consistent with rippled and xrpl.js behavior.
+- Fixed `submit_and_wait` raising `XRPLReliableSubmissionException` for a transaction that was validated in its `LastLedgerSequence` ledger. It now looks the transaction up before declaring it expired, and treats it as expired only once the latest validated ledger is past `LastLedgerSequence`.
+- `encode` and `decode` now support MPT path steps (`mpt_issuance_id`, path-step type `0x40`), with or without an `issuer`. When encoding, the `issuer` must match the issuer in the `mpt_issuance_id`. `decode` now raises `XRPLBinaryCodecException` on a path-step type byte with an unrecognized bit set, where it previously decoded it incorrectly. `Transaction.from_blob` raises on a transaction with an MPT path step, because the `PathStep` model doesn't support `mpt_issuance_id` yet.
+
+## [[5.2.0]]
+
 ### Added
 
+- Support for the `LendingProtocolV1_1` amendment.
+- Add `encode_for_signing_counterparty` / `encode_for_multisigning_counterparty` and `encode_for_signing_sponsor` / `encode_for_multisigning_sponsor` for the role-specific signing prefixes introduced by `fixCleanup3_4_0`.
+
+### Changed
+
+- Support the `fixCleanup3_4_0` signing prefixes.
+- Regenerate `definitions.json` from rippled 3.4.0: adds new fields (e.g. `VaultKind`, `SubscriptionDate`, `RedemptionDate`) and removes Hook/Emit field definitions, as Hooks is no longer supported.
+
+## [[5.1.0]]
+
+### Added
+
+- Support for `Confidential MPT` (XLS-0096). The optional native cryptography (proof generation and balance decryption) is provided by the separate `xrpl.ext.confidential` extension.
+- Added support for the Sponsored Fees and Reserves (XLS-68)
 - Support for `Dynamic Multi-Purpose Tokens` (XLS-94)
 - Add support for Batch (XLS-56) `BatchV1_1` signing.
 

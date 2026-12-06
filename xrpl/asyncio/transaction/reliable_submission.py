@@ -7,9 +7,16 @@ from typing_extensions import Final
 
 from xrpl.asyncio.clients import Client
 from xrpl.asyncio.ledger import get_latest_validated_ledger_sequence
-from xrpl.asyncio.transaction.main import _check_fee
+from xrpl.asyncio.transaction.main import (
+    _MISSING_COUNTERPARTY_SIGNATURE_ERROR,
+    _check_fee,
+    _is_loan_set_missing_counterparty_signature,
+)
 from xrpl.asyncio.transaction.main import autofill as _autofill
-from xrpl.asyncio.transaction.main import sign, submit
+from xrpl.asyncio.transaction.main import (
+    sign,
+    submit,
+)
 from xrpl.clients import XRPLRequestFailureException
 from xrpl.constants import XRPLException
 from xrpl.models.requests import Tx
@@ -34,39 +41,36 @@ async def _wait_for_final_transaction_outcome(
     transaction can be considered final, meaning it has either been included in a
     validated ledger, or the transaction's LastLedgerSequence has been surpassed by the
     latest ledger sequence (meaning it will never be included in a validated ledger).
+
+    See `LastLedgerSequence
+    <https://xrpl.org/docs/concepts/transactions/reliable-transaction-submission#lastledgersequence>`_
+    for more information.
     """
     await asyncio.sleep(_LEDGER_CLOSE_TIME)
 
+    # read before querying the transaction, so a transaction validated in any ledger
+    # up to this one is found by the query below
     current_ledger_sequence = await get_latest_validated_ledger_sequence(client)
 
-    if current_ledger_sequence >= last_ledger_sequence:
+    # query transaction by hash
+    transaction_response = await client._request_impl(Tx(transaction=transaction_hash))
+    if not transaction_response.is_successful():
+        # txnNotFound: the transaction may still be queued and not yet processed
+        if transaction_response.result["error"] != "txnNotFound":
+            raise XRPLRequestFailureException(transaction_response.result)
+    elif transaction_response.result.get("validated"):
+        # result is in a validated ledger, outcome is final
+        return_code = transaction_response.result["meta"]["TransactionResult"]
+        if return_code != "tesSUCCESS":
+            raise XRPLReliableSubmissionException(f"Transaction failed: {return_code}")
+        return transaction_response
+
+    if current_ledger_sequence > last_ledger_sequence:
         raise XRPLReliableSubmissionException(
             f"The latest validated ledger sequence {current_ledger_sequence} is "
             f"greater than LastLedgerSequence {last_ledger_sequence} in "
             f"the transaction. Prelim result: {prelim_result}"
         )
-
-    # query transaction by hash
-    transaction_response = await client._request_impl(Tx(transaction=transaction_hash))
-    if not transaction_response.is_successful():
-        if transaction_response.result["error"] == "txnNotFound":
-            """
-            For the case if a submitted transaction is still
-            in queue and not processed on the ledger yet.
-            """
-            return await _wait_for_final_transaction_outcome(
-                transaction_hash, client, prelim_result, last_ledger_sequence
-            )
-        else:
-            raise XRPLRequestFailureException(transaction_response.result)
-
-    result = transaction_response.result
-    if "validated" in result and result["validated"]:
-        # result is in a validated ledger, outcome is final
-        return_code = result["meta"]["TransactionResult"]
-        if return_code != "tesSUCCESS":
-            raise XRPLReliableSubmissionException(f"Transaction failed: {return_code}")
-        return transaction_response
 
     # outcome is not yet final
     return await _wait_for_final_transaction_outcome(
@@ -99,13 +103,18 @@ async def _send_reliable_submission(
         The response from a validated ledger.
 
     Raises:
-        XRPLReliableSubmissionException: if the transaction fails, is malformed, or is
-            missing a `last_ledger_sequence` param.
+        XRPLReliableSubmissionException: if the transaction fails, is malformed, is
+            missing a `last_ledger_sequence` param, or is a LoanSet without the
+            counterparty's signature.
     """
     if transaction.last_ledger_sequence is None:
         raise XRPLReliableSubmissionException(
             "Transaction must have a `last_ledger_sequence` param."
         )
+    # Checked here too, so this raises XRPLReliableSubmissionException as the
+    # temBAD_SIGNER result would.
+    if _is_loan_set_missing_counterparty_signature(transaction):
+        raise XRPLReliableSubmissionException(_MISSING_COUNTERPARTY_SIGNATURE_ERROR)
     transaction_hash = transaction.get_hash()
     submit_response = await submit(transaction, client, fail_hard=fail_hard)
     prelim_result = submit_response.result["engine_result"]
@@ -124,6 +133,8 @@ async def _get_signed_tx(
     wallet: Optional[Wallet] = None,
     check_fee: bool = True,
     autofill: bool = True,
+    signers_count: Optional[int] = None,
+    sponsor_signers_count: Optional[int] = None,
 ) -> Transaction:
     """
     Sets up a transaction to be submitted by optionally autofilling, signing,
@@ -138,6 +149,11 @@ async def _get_signed_tx(
             higher than the expected transaction type fee. Defaults to True.
         autofill: an optional boolean indicating whether to autofill the
             transaction. Defaults to True.
+        signers_count: the expected number of signers for this transaction.
+            Only used when the transaction is multisigned; leave unset otherwise.
+        sponsor_signers_count: the expected number of keys the sponsor will
+            multi-sign with. Only used when the sponsor multi-signs; leave unset
+            for a pre-funded sponsorship or a single-signing sponsor.
 
     Returns:
         The signed transaction.
@@ -159,10 +175,20 @@ async def _get_signed_tx(
         )
 
     if check_fee:
-        await _check_fee(transaction, client)
+        await _check_fee(
+            transaction,
+            client,
+            signers_count=signers_count,
+            sponsor_signers_count=sponsor_signers_count,
+        )
 
     if autofill:
-        transaction = await _autofill(transaction, client)
+        transaction = await _autofill(
+            transaction,
+            client,
+            signers_count=signers_count,
+            sponsor_signers_count=sponsor_signers_count,
+        )
 
     if transaction.signers:
         return sign(transaction, wallet, multisign=True)
@@ -178,6 +204,8 @@ async def submit_and_wait(
     check_fee: bool = True,
     autofill: bool = True,
     fail_hard: bool = False,
+    signers_count: Optional[int] = None,
+    sponsor_signers_count: Optional[int] = None,
 ) -> Response:
     """
     Signs a transaction locally if the transaction is unsigned, then submits,
@@ -199,12 +227,23 @@ async def submit_and_wait(
         fail_hard: an optional boolean. If True, and the transaction fails for
             the initial server, do not retry or relay the transaction to other
             servers. Defaults to False.
+        signers_count: the expected number of signers for this transaction.
+            Only used when the transaction is multisigned; leave unset otherwise.
+        sponsor_signers_count: the expected number of keys the sponsor will
+            multi-sign with. Only used when the sponsor multi-signs; leave unset
+            for a pre-funded sponsorship or a single-signing sponsor.
 
     Returns:
         The response from the ledger.
     """
     signed_transaction = await _get_signed_tx(
-        transaction, client, wallet, check_fee, autofill
+        transaction,
+        client,
+        wallet,
+        check_fee,
+        autofill,
+        signers_count=signers_count,
+        sponsor_signers_count=sponsor_signers_count,
     )
     return await _send_reliable_submission(
         signed_transaction, client, fail_hard=fail_hard
