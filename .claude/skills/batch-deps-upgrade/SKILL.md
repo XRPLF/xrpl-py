@@ -113,7 +113,7 @@ The commands below are written as bare `poetry ...` for readability. Run each on
    ```
 
 3. **Integration tests** (every matrix version, one version at a time):
-   - Use the xrpld image CI uses. It is `rippleci/xrpld:develop` unless `.github/xrpld-image.env` sets `XRPLD_PRIVATE_VERSION`; a private image needs GitLab registry credentials, so if one is configured and you can't pull it, say so and stop rather than test against a different node. Pull it first (`docker pull <image>`) so a stale local copy isn't used.
+   - Use the xrpld image CI uses. It is `xrplf/xrpld:develop` unless `.github/xrpld-image.env` sets `XRPLD_PRIVATE_VERSION`; a private image needs GitLab registry credentials, so if one is configured and you can't pull it, say so and stop rather than test against a different node. Pull it first (`docker pull <image>`) so a stale local copy isn't used.
    - Pre-run cleanup: `docker rm -f xrpld-service 2>/dev/null || true`
    - Start the container:
      ```bash

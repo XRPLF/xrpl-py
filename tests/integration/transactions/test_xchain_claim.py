@@ -1,3 +1,5 @@
+from unittest import skip
+
 from tests.integration.integration_test_case import IntegrationTestCase
 from tests.integration.it_utils import (
     sign_and_reliable_submission_async,
@@ -18,6 +20,7 @@ from xrpl.utils import get_xchain_claim_id, xrp_to_drops
 from xrpl.wallet import Wallet
 
 
+@skip("XChainBridge was removed from xrpld (XRPLF/rippled#8255)")
 class TestXChainClaim(IntegrationTestCase):
     @test_async_and_sync(globals(), ["xrpl.ledger.get_fee"])
     async def test_basic_functionality(self, client):
