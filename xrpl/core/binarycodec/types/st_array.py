@@ -9,6 +9,7 @@ from typing import Any, List, Optional, Type
 from typing_extensions import Final, Self
 
 from xrpl.core.binarycodec.binary_wrappers.binary_parser import BinaryParser
+from xrpl.core.binarycodec.definitions import FieldInstance
 from xrpl.core.binarycodec.exceptions import XRPLBinaryCodecException
 from xrpl.core.binarycodec.types.serialized_type import SerializedType
 from xrpl.core.binarycodec.types.st_object import STObject
@@ -17,6 +18,27 @@ _ARRAY_END_MARKER: Final[bytes] = bytes([0xF1])
 _ARRAY_END_MARKER_NAME: Final[str] = "ArrayEndMarker"
 
 _OBJECT_END_MARKER: Final[bytes] = bytes([0xE1])
+_OBJECT_END_MARKER_NAME: Final[str] = "ObjectEndMarker"
+
+
+def _check_array_element(field: FieldInstance) -> None:
+    """Validate a field read as an array element, as rippled does.
+
+    Args:
+        field: The field that was just read.
+
+    Raises:
+        XRPLBinaryCodecException: field is an object end marker, or is not an
+            object.
+    """
+    if field.name == _OBJECT_END_MARKER_NAME:
+        raise XRPLBinaryCodecException(
+            "Encountered an object end marker inside an array."
+        )
+    if field.type != "STObject":
+        raise XRPLBinaryCodecException(
+            f"Array contains a field that is not an object: {field.name}"
+        )
 
 
 class STArray(SerializedType):
@@ -45,6 +67,7 @@ class STArray(SerializedType):
             field = parser.read_field()
             if field.name == _ARRAY_END_MARKER_NAME:
                 break
+            _check_array_element(field)
             bytestring += bytes(field.header)
             bytestring += bytes(parser.read_field_value(field))
             bytestring += _OBJECT_END_MARKER
@@ -99,6 +122,7 @@ class STArray(SerializedType):
             field = parser.read_field()
             if field.name == _ARRAY_END_MARKER_NAME:
                 break
+            _check_array_element(field)
 
             outer = {}
             outer[field.name] = STObject.from_parser(parser).to_json()
