@@ -57,7 +57,7 @@ pycryptodome = "^3.23.0"
 [tool.poetry.group.dev.dependencies]
 flake8 = "^7.4.1"
 black = "^26.10.1"
-flake8-black = "^0.4.0"
+flake8-black = ">=0.4,<0.6"
 flake8-docstrings = "^1.7.0"
 mypy = "^2.3.1"
 isort = "^6.1.0"
