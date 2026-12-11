@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import xrpl.core.binarycodec.types.amount as amount
 from tests.unit.core.binarycodec.types.test_serialized_type import (
@@ -337,6 +337,59 @@ class TestAmount(TestSerializedType):
                 f"Decoded value {round_tripped_iou['value']!r} is "
                 f"numerically unequal to input {original_value!r}",
             )
+
+    def test_iou_to_json_ignores_ambient_decimal_context(self):
+        """Regression test: ``to_json`` must decode IOU amounts deterministically
+        regardless of the caller's ambient decimal context precision.
+
+        The decode path builds the ``Decimal`` directly from the mantissa and
+        exponent string, which is exact and ignores the ambient context, so no
+        arithmetic needs to run under a guarded precision. Without this, e.g.
+        multiplying the decoded 16-digit mantissa by the power-of-ten exponent
+        would run under whatever precision the host process has configured,
+        silently rounding the value (e.g. ``1234567890123456`` ->
+        ``1234570000000000`` at ``prec=6``)."""
+        issuer = "rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw"
+        # A 16-significant-digit IOU value: the maximum the wire format carries
+        # and well above the narrowed precisions exercised below.
+        full_precision_value = "1234567890123456"
+        iou_dict = {
+            "value": full_precision_value,
+            "currency": "USD",
+            "issuer": issuer,
+        }
+        amount_object = amount.Amount.from_value(iou_dict)
+
+        # Decode under a range of narrowed ambient precisions; every one must
+        # still reconstruct the exact canonical value.
+        for prec in (1, 6, 10, 15, 28):
+            with localcontext() as ctx:
+                ctx.prec = prec
+                round_tripped = amount_object.to_json()
+                self.assertEqual(
+                    round_tripped["value"],
+                    full_precision_value,
+                    f"to_json corrupted the value under ambient prec={prec}",
+                )
+                self.assertEqual(round_tripped["currency"], "USD")
+                self.assertEqual(round_tripped["issuer"], issuer)
+
+    def test_iou_to_json_round_trips_range_extremes(self):
+        """Regression test: ``to_json`` must decode IOU values at the extremes
+        of the representable range (wire exponents near -96 and 80) without
+        raising ``decimal.Overflow``."""
+        issuer = "rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw"
+        cases = [
+            ("9999999999999999e80", "9999999999999999" + "0" * 80),
+            ("-9999999999999999e80", "-9999999999999999" + "0" * 80),
+            ("1000000000000000e-96", "0." + "0" * 80 + "1"),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                amount_object = amount.Amount.from_value(
+                    {"value": value, "currency": "USD", "issuer": issuer}
+                )
+                self.assertEqual(amount_object.to_json()["value"], expected)
 
     def test_from_value_xrp(self):
         for json, serialized in XRP_CASES:

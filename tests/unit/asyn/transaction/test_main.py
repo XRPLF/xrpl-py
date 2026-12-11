@@ -6,10 +6,14 @@ submit sinks stubbed. Fee arithmetic and the sponsor/signer count threading are
 covered separately in ``test_sponsor_fee.py``.
 """
 
-from unittest import IsolatedAsyncioTestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
-from xrpl.asyncio.transaction.main import autofill_and_sign, sign_and_submit
+from xrpl.asyncio.transaction.main import (
+    _tx_needs_networkID,
+    autofill_and_sign,
+    sign_and_submit,
+)
 
 _MODULE = "xrpl.asyncio.transaction.main"
 
@@ -122,3 +126,21 @@ class TestAutofillAndSign(IsolatedAsyncioTestCase):
 
         self.assertEqual(check_fee.await_args.kwargs["sponsor_signers_count"], 3)
         self.assertEqual(autofill.await_args.kwargs["sponsor_signers_count"], 3)
+
+
+class TestTxNeedsNetworkID(TestCase):
+    def _client(self, network_id, build_version):
+        return Mock(network_id=network_id, build_version=build_version)
+
+    def test_release_build_on_network_above_1024(self):
+        self.assertTrue(_tx_needs_networkID(self._client(63456, "3.4.1")))
+
+    def test_dev_build_on_network_above_1024(self):
+        """Untagged xrpld builds report 0.0.0-dev+<commit>; they need NetworkID."""
+        self.assertTrue(_tx_needs_networkID(self._client(63456, "0.0.0-dev+312ab09")))
+
+    def test_build_before_1_11_0(self):
+        self.assertFalse(_tx_needs_networkID(self._client(63456, "1.10.1")))
+
+    def test_network_at_or_below_1024(self):
+        self.assertFalse(_tx_needs_networkID(self._client(1, "0.0.0-dev+312ab09")))

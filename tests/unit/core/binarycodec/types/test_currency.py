@@ -11,6 +11,12 @@ NOT_RECOMMENDED_HEX_CODE = "0000000000414C6F676F30330000000000000000"
 XRP_ISO = "XRP"
 USD_ISO = "USD"
 
+# Malformed look-alike codes: bytes 12-14 spell "USD" but reserved bytes are non-zero.
+# rippled and xrpl.js render these as 40-char hex, not as "USD" (DGE-7416).
+USD_NONZERO_TAIL = "0000000000000000000000005553440000000001"  # byte 19 = 0x01
+USD_NONZERO_HEAD_AND_TAIL = "00FF0000000000000000000055534400000000FF"
+USD_NONZERO_HEAD = "0000000000000000000000015553440000000000"  # byte 11 = 0x01
+
 
 class TestCurrency(TestCase):
     def test_is_iso_code(self):
@@ -85,3 +91,20 @@ class TestCurrency(TestCase):
         self.assertRaises(
             XRPLBinaryCodecException, currency.Currency.from_value, ILLEGAL_XRP_HEX_CODE
         )
+
+    def test_malformed_iso_lookalike_returns_hex(self):
+        """
+        Codes that have valid ASCII in bytes 12-14 but non-zero reserved bytes
+        must decode to 40-char hex, not to the ISO label.
+        rippled and xrpl.js agree on this; the xrpl-py bug (DGE-7416) was
+        checking only buffer[0] instead of the entire reserved-byte region.
+        """
+        for malformed in (
+            USD_NONZERO_TAIL,
+            USD_NONZERO_HEAD_AND_TAIL,
+            USD_NONZERO_HEAD,
+        ):
+            with self.subTest(malformed=malformed):
+                result = currency.Currency.from_value(malformed).to_json()
+                self.assertEqual(result, malformed.upper())
+                self.assertNotEqual(result, USD_ISO)
