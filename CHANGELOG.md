@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [[Unreleased]]
 
+### Fixed
+
+- `decode` and `Transaction.from_blob` now raise `XRPLBinaryCodecException` on a blob that rippled rejects: an object end marker at the top level or bytes after it, a field that appears twice in the same object, an array end marker inside an object, or an array element that is not an object.
+
 ## [[5.2.1]]
 
 ### Fixed

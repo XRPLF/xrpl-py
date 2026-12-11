@@ -32,6 +32,7 @@ _NAME_AWARE_FIELDS: Final[Set[str]] = SPECIAL_FIELDS | SIGNED_XRP_FIELDS
 
 _OBJECT_END_MARKER_BYTE: Final[bytes] = bytes([0xE1])
 _OBJECT_END_MARKER: Final[str] = "ObjectEndMarker"
+_ARRAY_END_MARKER: Final[str] = "ArrayEndMarker"
 _ST_OBJECT: Final[str] = "STObject"
 _DESTINATION: Final[str] = "Destination"
 _ACCOUNT: Final[str] = "Account"
@@ -65,6 +66,26 @@ def _handle_xaddress(field: str, xaddress: str) -> Dict[str, Union[str, int]]:
     if tag is not None:
         return {field: classic_address, tag_name: tag}
     return {field: classic_address}
+
+
+def _check_object_field(field: FieldInstance, seen: Set[str]) -> None:
+    """Validate a field read from a serialized object, as rippled does.
+
+    Args:
+        field: The field that was just read.
+        seen: The names of the fields already read from the same object.
+
+    Raises:
+        XRPLBinaryCodecException: field is an array end marker, or is already in
+            the object.
+    """
+    if field.name == _ARRAY_END_MARKER:
+        raise XRPLBinaryCodecException(
+            "Encountered an array end marker inside an object."
+        )
+    if field.name in seen:
+        raise XRPLBinaryCodecException(f"Duplicate field detected: {field.name}")
+    seen.add(field.name)
 
 
 # all of these fields have enum values that are used for serialization
@@ -112,16 +133,45 @@ class STObject(SerializedType):
         Returns:
             The STObject constructed from parser.
         """
+        return cls._read_object(parser, False)
+
+    @classmethod
+    def from_top_level_parser(cls: Type[Self], parser: BinaryParser) -> Self:
+        """
+        Construct a STObject from a BinaryParser holding a top-level object, such
+        as a transaction, which has no end marker and must use every byte.
+
+        Args:
+            parser: The parser to construct a STObject from.
+
+        Returns:
+            The STObject constructed from parser.
+
+        Raises:
+            XRPLBinaryCodecException: The parser holds an object end marker at the
+                top level.
+        """
+        return cls._read_object(parser, True)
+
+    @classmethod
+    def _read_object(cls: Type[Self], parser: BinaryParser, top_level: bool) -> Self:
         from xrpl.core.binarycodec.binary_wrappers.binary_serializer import (
             BinarySerializer,
         )
 
         serializer = BinarySerializer()
+        seen: Set[str] = set()
 
         while not parser.is_end():
             field = parser.read_field()
             if field.name == _OBJECT_END_MARKER:
+                if top_level:
+                    raise XRPLBinaryCodecException(
+                        "Encountered an object end marker at the top level of an "
+                        "object."
+                    )
                 break
+            _check_object_field(field, seen)
 
             associated_value = parser.read_field_value(field)
             serializer.write_field_and_value(field, associated_value)
@@ -242,11 +292,13 @@ class STObject(SerializedType):
         """
         parser = BinaryParser(str(self))
         accumulator = {}
+        seen: Set[str] = set()
 
         while not parser.is_end():
             field = parser.read_field()
             if field.name == _OBJECT_END_MARKER:
                 break
+            _check_object_field(field, seen)
             json_value = parser.read_field_value(field).to_json()
             accumulator[field.name] = _enum_to_str(field.name, json_value)
 

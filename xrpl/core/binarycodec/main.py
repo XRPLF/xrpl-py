@@ -3,7 +3,7 @@ Codec for encoding objects into the XRP Ledger's canonical binary format and
 decoding them.
 """
 
-from typing import Any, Dict, List, Optional, TypedDict, cast
+from typing import Any, Dict, List, Optional, TypedDict
 
 from typing_extensions import Final, NotRequired
 
@@ -252,8 +252,7 @@ def decode(buffer: str) -> Dict[str, Any]:
         A JSON-like dictionary representation of the transaction.
     """
     parser = BinaryParser(buffer)
-    parsed_type = cast(STObject, parser.read_type(STObject))
-    return parsed_type.to_json()
+    return STObject.from_top_level_parser(parser).to_json()
 
 
 def _serialize_json(
