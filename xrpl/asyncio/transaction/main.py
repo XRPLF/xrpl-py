@@ -41,6 +41,8 @@ _LEDGER_OFFSET: Final[int] = 20
 # More context: https://github.com/XRPLF/rippled/pull/4370
 _RESTRICTED_NETWORKS = 1024
 _REQUIRED_NETWORKID_VERSION = "1.11.0"
+# Untagged xrpld builds, such as the develop Docker image, report 0.0.0-dev+<commit>.
+_DEV_BUILD_VERSION = "0.0.0-dev"
 
 _MISSING_COUNTERPARTY_SIGNATURE_ERROR: Final[str] = (
     "LoanSet requires the counterparty's signature (CounterpartySignature). "
@@ -390,8 +392,11 @@ def _tx_needs_networkID(client: Client) -> bool:
         bool: whether the transactions required network ID to be valid
     """
     if client.network_id is not None and client.network_id > _RESTRICTED_NETWORKS:
-        if client.build_version and _is_not_later_rippled_version(
-            _REQUIRED_NETWORKID_VERSION, client.build_version
+        if client.build_version and (
+            client.build_version.startswith(_DEV_BUILD_VERSION)
+            or _is_not_later_rippled_version(
+                _REQUIRED_NETWORKID_VERSION, client.build_version
+            )
         ):
             return True
     return False

@@ -1,0 +1,11 @@
+"""Shared constants for the xrpl-py test suite."""
+
+# Ed25519 group order L, a fixed constant defined by RFC 8032.
+ED25519_GROUP_ORDER = (
+    7237005577332262213973186563042994240857116359379907606001950938285454250989
+)
+
+# secp256k1 group order n, a fixed constant defined by SEC 2.
+SECP256K1_GROUP_ORDER = (
+    0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+)

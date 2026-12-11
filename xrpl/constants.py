@@ -42,6 +42,22 @@ Matches hex-encoded currencies in the format allowed by XRPL.
 :meta private:
 """
 
+STANDARD_FORMAT_HEX_REGEX: Final[Pattern[str]] = re.compile("0{24}[0-9a-f]{6}0{10}")
+"""
+Matches the full hex representation of a standard (ISO-style) XRPL currency code:
+bytes  0-11 (hex chars  0-23) must all be zero,
+bytes 12-14 (hex chars 24-29) can be any hex value (the 3-char code position),
+bytes 15-19 (hex chars 30-39) must all be zero.
+
+Note: bytes.hex() returns lowercase in Python 3, so this pattern uses lowercase a-f.
+
+Mirrors rippled's kSIsoBits mask and xrpl.js STANDARD_FORMAT_HEX_REGEX.
+Testing the whole string at once prevents the class of bug where only a
+subset of the reserved bytes is inspected (cf. DGE-7416).
+
+:meta private:
+"""
+
 HEX_MPTID_REGEX: Final[Pattern[str]] = re.compile(r"^[0-9A-Fa-f]{48}$")
 
 # Constants for validating amounts.
