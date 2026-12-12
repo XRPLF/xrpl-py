@@ -728,6 +728,9 @@ async def _fetch_loan_pay_fee_increments(client: Client, loan_pay: LoanPay) -> i
 
     Returns:
         The number of times to charge the standard cost.
+
+    Raises:
+        XRPLRequestFailureException: if the Loan can't be looked up.
     """
     if loan_pay.has_flag(LoanPayFlag.TF_LOAN_FULL_PAYMENT) or loan_pay.has_flag(
         LoanPayFlag.TF_LOAN_LATE_PAYMENT
@@ -736,8 +739,10 @@ async def _fetch_loan_pay_fee_increments(client: Client, loan_pay: LoanPay) -> i
 
     response = await client._request_impl(LedgerEntry(index=loan_pay.loan_id))
     if not response.is_successful():
-        # For example a Loan that is created earlier in the same Batch.
-        return 1
+        if response.result.get("error") == "entryNotFound":
+            # For example a Loan that is created earlier in the same Batch.
+            return 1
+        raise XRPLRequestFailureException(response.result)
 
     loan = response.result["node"]
     if int(loan.get("PaymentRemaining", 0)) <= _LOAN_PAYMENTS_PER_FEE_INCREMENT:
@@ -756,10 +761,8 @@ async def _fetch_loan_pay_fee_increments(client: Client, loan_pay: LoanPay) -> i
     if regular_payment <= 0:
         return 1
 
-    payments = Decimal(amount if isinstance(amount, str) else amount.value) / (
-        regular_payment
-    )
-    payments = payments.to_integral_value(
+    value = amount if isinstance(amount, str) else amount.value
+    payments = (Decimal(str(value)) / regular_payment).to_integral_value(
         ROUND_CEILING
         if loan_pay.has_flag(LoanPayFlag.TF_LOAN_OVERPAYMENT)
         else ROUND_FLOOR
