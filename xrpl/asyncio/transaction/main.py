@@ -1,6 +1,7 @@
 """High-level transaction methods with XRPL transactions."""
 
 import math
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Any, Dict, List, Optional, Union, cast
 
 from typing_extensions import Final, TypeVar
@@ -16,6 +17,9 @@ from xrpl.core.keypairs.main import sign as keypairs_sign
 from xrpl.models import (
     Batch,
     EscrowFinish,
+    IssuedCurrencyAmount,
+    LoanPay,
+    LoanPayFlag,
     LoanSet,
     Response,
     ServerState,
@@ -64,6 +68,11 @@ _CONFIDENTIAL_TRANSACTION_TYPES = frozenset(
         TransactionType.CONFIDENTIAL_MERGE_INBOX,
     }
 )
+
+# rippled charges a LoanPay transaction the standard cost once for every 5 regular
+# payments that its Amount can cover, up to 20 times.
+_LOAN_PAYMENTS_PER_FEE_INCREMENT = 5
+_MAX_LOAN_PAY_FEE_INCREMENTS = 20
 
 T = TypeVar("T", bound=Transaction, default=Transaction)
 
@@ -691,8 +700,72 @@ async def _calculate_fee_per_transaction_type(
     # BaseFee × (1 + Number of Signatures Provided)
     if signers_count is not None and signers_count > 0:
         base_fee += net_fee * signers_count
+
+    # LoanPay Transaction
+    # The whole cost, including the signatures, is charged per 5 payments.
+    if transaction.transaction_type == TransactionType.LOAN_PAY:
+        base_fee *= await _fetch_loan_pay_fee_increments(
+            client, cast(LoanPay, transaction)
+        )
+
     # Round Up base_fee and return it as a String
     return str(math.ceil(base_fee))
+
+
+async def _fetch_loan_pay_fee_increments(client: Client, loan_pay: LoanPay) -> int:
+    """
+    Calculate how many times a LoanPay transaction is charged the standard cost, which
+    depends on the number of regular payments that its Amount can cover.
+
+    https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0066-lending-protocol#3113-transaction-fee
+
+    rippled charges a late payment only once. This isn't checked here, so the fee of a
+    late payment without `tfLoanLatePayment` can be higher than needed.
+
+    Args:
+        client: the network client to look up the Loan with.
+        loan_pay: the LoanPay transaction.
+
+    Returns:
+        The number of times to charge the standard cost.
+    """
+    if loan_pay.has_flag(LoanPayFlag.TF_LOAN_FULL_PAYMENT) or loan_pay.has_flag(
+        LoanPayFlag.TF_LOAN_LATE_PAYMENT
+    ):
+        return 1
+
+    response = await client._request_impl(LedgerEntry(index=loan_pay.loan_id))
+    if not response.is_successful():
+        # For example a Loan that is created earlier in the same Batch.
+        return 1
+
+    loan = response.result["node"]
+    if int(loan.get("PaymentRemaining", 0)) <= _LOAN_PAYMENTS_PER_FEE_INCREMENT:
+        return 1
+
+    amount = loan_pay.amount
+    # XRP and MPT amounts are integers, whatever the scale of the Loan
+    scale = int(loan.get("LoanScale", 0))
+    if not isinstance(amount, IssuedCurrencyAmount):
+        scale = max(scale, 0)
+    unit = Decimal(1).scaleb(scale)
+    periodic_payment = (Decimal(loan["PeriodicPayment"]) / unit).to_integral_value(
+        ROUND_CEILING
+    ) * unit
+    regular_payment = periodic_payment + Decimal(loan.get("LoanServiceFee", 0))
+    if regular_payment <= 0:
+        return 1
+
+    payments = Decimal(amount if isinstance(amount, str) else amount.value) / (
+        regular_payment
+    )
+    payments = payments.to_integral_value(
+        ROUND_CEILING
+        if loan_pay.has_flag(LoanPayFlag.TF_LOAN_OVERPAYMENT)
+        else ROUND_FLOOR
+    )
+    increments = math.ceil(payments / _LOAN_PAYMENTS_PER_FEE_INCREMENT)
+    return min(max(increments, 1), _MAX_LOAN_PAY_FEE_INCREMENTS)
 
 
 async def _fetch_owner_reserve_fee(client: Client) -> int:
