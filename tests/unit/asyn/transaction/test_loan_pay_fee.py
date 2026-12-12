@@ -3,6 +3,7 @@
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
+from xrpl.asyncio.clients import XRPLRequestFailureException
 from xrpl.asyncio.transaction.main import _calculate_fee_per_transaction_type
 from xrpl.models import IssuedCurrencyAmount, LoanPay, LoanPayFlag, Response
 from xrpl.models.response import ResponseStatus
@@ -15,12 +16,14 @@ _LOAN = {"PeriodicPayment": "500000", "PaymentRemaining": 24}
 
 
 class TestLoanPayFee(IsolatedAsyncioTestCase):
-    async def _fee(self, amount, loan=_LOAN, flags=None, **kwargs) -> int:
+    async def _fee(
+        self, amount, loan=_LOAN, flags=None, error="entryNotFound", **kwargs
+    ) -> int:
         client = Mock()
         client._request_impl = AsyncMock(
             return_value=Response(
                 status=ResponseStatus.SUCCESS if loan else ResponseStatus.ERROR,
-                result={"node": loan} if loan else {"error": "entryNotFound"},
+                result={"node": loan} if loan else {"error": error},
             )
         )
         tx = LoanPay(account=_ACCOUNT, loan_id=_LOAN_ID, amount=amount, flags=flags)
@@ -79,3 +82,13 @@ class TestLoanPayFee(IsolatedAsyncioTestCase):
 
     async def test_unknown_loan(self):
         self.assertEqual(await self._fee(str(6 * 500000), loan=None), 10)
+
+    async def test_other_request_failures_are_raised(self):
+        with self.assertRaises(XRPLRequestFailureException):
+            await self._fee(str(6 * 500000), loan=None, error="tooBusy")
+
+    async def test_float_value(self):
+        # 0.6 / 0.1 is less than 6 in binary floating point
+        loan = {"PeriodicPayment": "0.1", "LoanScale": -1, "PaymentRemaining": 24}
+        amount = IssuedCurrencyAmount(currency="USD", issuer=_ISSUER, value=0.6)
+        self.assertEqual(await self._fee(amount, loan), 20)
