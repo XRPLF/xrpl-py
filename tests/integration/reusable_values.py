@@ -61,6 +61,8 @@ async def _set_up_reusable_values():
         wallet,
     )
 
+    # Only the XChain tests use the bridge, and they're skipped because xrpld
+    # removed XChainBridge (XRPLF/rippled#8255), so it isn't submitted.
     bridge = XChainCreateBridge(
         account=door_wallet.address,
         xchain_bridge=XChainBridge(
@@ -71,10 +73,6 @@ async def _set_up_reusable_values():
         ),
         signature_reward="200",
         min_account_create_amount="10000000",
-    )
-    await sign_and_reliable_submission_async(
-        bridge,
-        door_wallet,
     )
     await sign_and_reliable_submission_async(
         SignerListSet(

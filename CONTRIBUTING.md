@@ -100,7 +100,7 @@ docker run \
   --publish 6006:6006 \
   --volume "$PWD/.ci-config/:/etc/xrpld/" \
   --name xrpld-service \
-  rippleci/xrpld:develop --standalone
+  xrplf/xrpld:develop --standalone
 ```
 
 Breaking down the command:
@@ -109,12 +109,12 @@ Breaking down the command:
 - `--publish 5005:5005 --publish 6006:6006` — expose JSON-RPC and WebSocket ports
 - `--volume "$PWD/.ci-config/:/etc/xrpld/"` — mount local config into the container
 - `--name xrpld-service` — name the container
-- `rippleci/xrpld:develop` — latest `develop` branch build of xrpld
+- `xrplf/xrpld:develop` — the official xrpld image, built from the `develop` branch (releases are tagged by version, for example `xrplf/xrpld:3.5.0`)
 - `--standalone` — start xrpld in standalone mode
 
 When you're done, stop and remove the container with `docker stop xrpld-service && docker rm xrpld-service`.
 
-Maintainers can run the CI integration tests against a private xrpld image by committing a version to `.github/xrpld-image.env`. Set `XRPLD_PRIVATE_VERSION` to the version without the `private-` prefix (for example, `XRPLD_PRIVATE_VERSION=3.3.0-rc2`); every workflow run triggered afterwards — including pull request runs — pulls `registry.gitlab.com/ripple/xrpledger/xrpld_package_deploy/xrpld-private:private-<version>`. Leave the value empty to use the default public image `rippleci/xrpld:develop`.
+Maintainers can run the CI integration tests against a private xrpld image by committing a version to `.github/xrpld-image.env`. Set `XRPLD_PRIVATE_VERSION` to the version without the `private-` prefix (for example, `XRPLD_PRIVATE_VERSION=3.3.0-rc2`); every workflow run triggered afterwards — including pull request runs — pulls `registry.gitlab.com/ripple/xrpledger/xrpld_package_deploy/xrpld-private:private-<version>`. Leave the value empty to use the default public image `xrplf/xrpld:develop`.
 
 Private image access requires the repository variable `GITLAB_REGISTRY_USERNAME` and repository secret `GITLAB_REGISTRY_TOKEN`, configured with a GitLab deploy token that has `read_registry` access. These credentials are not exposed to fork pull requests, so a private version must be tested from a branch in this repository; a fork pull request with a private version set will fail fast rather than silently fall back.
 
