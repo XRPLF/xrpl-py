@@ -240,11 +240,17 @@ class Wallet:
 
         entropy = ""
         for i, secret_number in enumerate(parsed_secret_numbers):
+            # Validate before parsing. int() raises a ValueError that quotes the
+            # string it failed to parse, so parsing an unvalidated block would
+            # put recovery material into exception text that applications
+            # routinely write to logs.
+            if len(secret_number) != 6 or not (
+                secret_number.isascii() and secret_number.isdigit()
+            ):
+                raise XRPLException("Each secret number must be 6 digits long.")
+
             no = int(secret_number[:5])
             checksum = int(secret_number[5:])
-
-            if len(secret_number) != 6:
-                raise XRPLException("Each secret number must be 6 digits long.")
             if no * (i * 2 + 1) % 9 != checksum:
                 raise XRPLException(f"Checksum of secret number {i} is invalid.")
 

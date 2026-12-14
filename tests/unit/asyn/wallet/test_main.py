@@ -429,3 +429,48 @@ class TestWalletMain(TestCase):
 
         with self.assertRaises(AttributeError):
             wallet.address = "rhvh5SrgBL5V8oeV9EpDuVszeJSSCEkbPc"
+
+
+class TestSecretNumbersDisclosure(TestCase):
+    """
+    Malformed secret-number blocks must be rejected without being quoted.
+
+    from_secret_numbers parsed each block with int() before checking its length,
+    so an oversized malformed block could be quoted in the resulting ValueError
+    along with any recovery material it contained.
+    """
+
+    _MARKER = "9182736455"
+
+    def _blocks_with(self, bad_block):
+        blocks = list(constants["secret_numbers"]["array"])
+        blocks[0] = bad_block
+        return blocks
+
+    def test_oversized_malformed_block_not_disclosed(self):
+        bad = "12345x" + self._MARKER
+        with self.assertRaises(XRPLException) as context:
+            Wallet.from_secret_numbers(self._blocks_with(bad))
+        self.assertNotIn(self._MARKER, str(context.exception))
+        self.assertNotIn(bad, str(context.exception))
+
+    def test_non_numeric_block_not_disclosed(self):
+        bad = "abc" + self._MARKER[:3]
+        with self.assertRaises(XRPLException) as context:
+            Wallet.from_secret_numbers(self._blocks_with(bad))
+        self.assertNotIn(bad, str(context.exception))
+
+    def test_non_ascii_digit_block_rejected(self):
+        # str.isdigit() accepts these, but int() rejects some of them.
+        with self.assertRaises(XRPLException):
+            Wallet.from_secret_numbers(self._blocks_with("1234\uff15\uff16"))
+
+    def test_short_block_rejected(self):
+        with self.assertRaises(XRPLException):
+            Wallet.from_secret_numbers(self._blocks_with("12345"))
+
+    def test_valid_secret_numbers_still_work(self):
+        wallet = Wallet.from_secret_numbers(constants["secret_numbers"]["string"])
+        self.assertEqual(
+            wallet.address, constants["secret_numbers"]["ed25519"]["address"]
+        )

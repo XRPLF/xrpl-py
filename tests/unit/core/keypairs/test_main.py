@@ -372,3 +372,75 @@ class TestMain(TestCase):
         public_key = "ED" + _ED25519_ORDER_8_POINT.upper()
         signature = bytes.fromhex(_ED25519_IDENTITY) + (0).to_bytes(32, "little")
         self.assertFalse(keypairs.is_valid_message(message, signature, public_key))
+
+
+class TestPrivateKeyDisclosure(TestCase):
+    """
+    Signing must reject malformed private keys without quoting them.
+
+    int(key, 16) raises a ValueError that embeds the string it failed to parse,
+    so an unvalidated parse would put key material into exception text that
+    applications routinely write to logs.
+    """
+
+    # A malformed key whose body is a distinctive, greppable marker.
+    _SECRET_MARKER = "deadbeefcafe"
+    _MALFORMED_ED = "ED" + _SECRET_MARKER.ljust(64, "z")
+    _MALFORMED_SECP = _SECRET_MARKER.ljust(64, "z")
+
+    def _assert_no_disclosure(self, context, secret):
+        message = str(context.exception)
+        self.assertNotIn(secret, message)
+        self.assertNotIn(secret.upper(), message)
+
+    def test_sign_ed25519_malformed_key_raises_without_disclosure(self):
+        with self.assertRaises(XRPLKeypairsException) as context:
+            keypairs.sign(b"test message", self._MALFORMED_ED)
+        self._assert_no_disclosure(context, self._SECRET_MARKER)
+
+    def test_sign_secp256k1_malformed_key_raises_without_disclosure(self):
+        with self.assertRaises(XRPLKeypairsException) as context:
+            keypairs.sign(b"test message", self._MALFORMED_SECP)
+        self._assert_no_disclosure(context, self._SECRET_MARKER)
+
+    def test_sign_ed25519_wrong_length_key_raises_without_disclosure(self):
+        with self.assertRaises(XRPLKeypairsException) as context:
+            keypairs.sign(b"test message", "ED" + self._SECRET_MARKER)
+        self._assert_no_disclosure(context, self._SECRET_MARKER)
+
+    def test_sign_secp256k1_wrong_length_key_raises_without_disclosure(self):
+        with self.assertRaises(XRPLKeypairsException) as context:
+            keypairs.sign(b"test message", self._SECRET_MARKER)
+        self._assert_no_disclosure(context, self._SECRET_MARKER)
+
+    def test_sign_secp256k1_zero_key_rejected(self):
+        with self.assertRaises(XRPLKeypairsException):
+            keypairs.sign(b"test message", "0" * 64)
+
+    def test_sign_secp256k1_key_at_group_order_rejected(self):
+        group_order = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141"
+        with self.assertRaises(XRPLKeypairsException):
+            keypairs.sign(b"test message", group_order)
+
+    def test_sign_round_trip_still_works_for_both_algorithms(self):
+        seeds = (
+            "sEdSKaCy2JT7JaM7v95H9SxkhP9wS2r",
+            "sp5fghtJtpUorTwvof1NpDXAzNwf5",
+        )
+        for seed in seeds:
+            public, private = keypairs.derive_keypair(seed)
+            signature = keypairs.sign(_DUMMY_HEX, private)
+            self.assertTrue(
+                keypairs.is_valid_message(
+                    bytes.fromhex(_DUMMY_HEX), bytes.fromhex(signature), public
+                )
+            )
+
+    def test_sign_accepts_unpadded_secp256k1_key(self):
+        _, private = keypairs.derive_keypair("sp5fghtJtpUorTwvof1NpDXAzNwf5")
+        self.assertEqual(len(private), 66)
+        self.assertTrue(private.startswith("00"))
+        self.assertEqual(
+            keypairs.sign(_DUMMY_HEX, private),
+            keypairs.sign(_DUMMY_HEX, private[2:]),
+        )

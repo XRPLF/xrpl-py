@@ -14,7 +14,7 @@ from typing_extensions import Final, Self
 
 from xrpl.core.keypairs.crypto_implementation import CryptoImplementation
 from xrpl.core.keypairs.exceptions import XRPLKeypairsException
-from xrpl.core.keypairs.helpers import sha512_first_half
+from xrpl.core.keypairs.helpers import parse_private_key_body, sha512_first_half
 
 PREFIX: Final[str] = "ED"
 _CURVE: Final[Curve] = Curve.get_curve("Ed25519")
@@ -73,9 +73,22 @@ class ED25519(CryptoImplementation):
 
         Returns:
             The signature of the message.
+
+        Raises:
+            XRPLKeypairsException: If private_key is not a well-formed Ed25519
+                private key. The message of this exception never includes
+                private_key.
         """
-        raw_private = private_key[len(PREFIX) :]
-        wrapped_private = ECPrivateKey(int(raw_private, 16), _CURVE)
+        # Validate before parsing: int(raw_private, 16) would otherwise quote the
+        # private key back in its ValueError.
+        raw_private = (
+            private_key[len(PREFIX) :]
+            if private_key[: len(PREFIX)].upper() == PREFIX
+            else private_key
+        )
+        wrapped_private = ECPrivateKey(
+            parse_private_key_body(raw_private, "Ed25519"), _CURVE
+        )
         return cast(bytes, _SIGNER.sign(message, wrapped_private))
 
     @classmethod

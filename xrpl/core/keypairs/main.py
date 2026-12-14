@@ -108,6 +108,21 @@ def sign(message: Union[str, bytes], private_key: str) -> str:
 
     Returns:
         Signed message, as hexadecimal.
+
+    Raises:
+        XRPLKeypairsException: If private_key is not a well-formed private key.
+            The message of this exception never includes private_key.
+
+    .. warning::
+        Exceptions raised here never quote the private key, but an error
+        reporter configured to capture traceback *locals* records every local
+        variable in each frame, including the private key passed to this
+        function and to the underlying signing implementation. Ordinary
+        traceback formatting does not capture locals, so this affects only
+        tools explicitly set up to collect them (for example Sentry's
+        ``include_local_variables``). Applications that enable local capture
+        must redact key material from error records themselves; safe exception
+        text alone does not protect those locals.
     """
     if isinstance(message, str):
         message = bytes.fromhex(message)

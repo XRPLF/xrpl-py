@@ -16,7 +16,7 @@ from typing_extensions import Final, Literal, Self
 
 from xrpl.core.keypairs.crypto_implementation import CryptoImplementation
 from xrpl.core.keypairs.exceptions import XRPLKeypairsException
-from xrpl.core.keypairs.helpers import sha512_first_half
+from xrpl.core.keypairs.helpers import parse_private_key_body, sha512_first_half
 
 _CURVE: Final[Curve] = Curve.get_curve("secp256k1")
 _GROUP_ORDER: Final[int] = _CURVE.order
@@ -26,6 +26,8 @@ _SIGNER: Final[ECDSA] = ECDSA("DER")
 _KEY_LENGTH: Final[int] = 66
 # Pad string keys with _PADDING_PREFIX to reach _KEY_LENGTH
 _PADDING_PREFIX: Final[str] = "0"
+# Formatted keys carry a one-byte zero pad ahead of the 32-byte key body
+_ZERO_PADDED_PREFIX: Final[str] = "00"
 
 # Generated sequence values are _SEQUENCE_SIZE bytes unsigned big-endian
 _SEQUENCE_SIZE: Final[int] = 4
@@ -117,8 +119,28 @@ class SECP256K1(CryptoImplementation):
 
         Returns:
             The signature of the message, as bytes.
+
+        Raises:
+            XRPLKeypairsException: If private_key is not a well-formed secp256k1
+                private key. The message of this exception never includes
+                private_key.
         """
-        wrapped_private = ECPrivateKey(int(private_key, 16), _CURVE)
+        # Validate before parsing: int(private_key, 16) would otherwise quote the
+        # private key back in its ValueError.
+        raw_private = (
+            private_key[len(_ZERO_PADDED_PREFIX) :]
+            if len(private_key) == _KEY_LENGTH
+            and private_key.startswith(_ZERO_PADDED_PREFIX)
+            else private_key
+        )
+        secret = parse_private_key_body(raw_private, "secp256k1")
+        if not cls._is_secret_in_range(secret):
+            raise XRPLKeypairsException(
+                "Invalid secp256k1 private key: value is not in the range "
+                "[1, group order). The invalid value is omitted to keep key "
+                "material out of logs."
+            )
+        wrapped_private = ECPrivateKey(secret, _CURVE)
         return cast(
             bytes,
             _SIGNER.sign_rfc6979(
@@ -236,5 +258,8 @@ class SECP256K1(CryptoImplementation):
 
     @classmethod
     def _is_secret_valid(cls: Type[Self], secret: bytes) -> bool:
-        numerical_secret = int.from_bytes(secret, "big")
-        return numerical_secret in range(1, _GROUP_ORDER)
+        return cls._is_secret_in_range(int.from_bytes(secret, "big"))
+
+    @classmethod
+    def _is_secret_in_range(cls: Type[Self], secret: int) -> bool:
+        return secret in range(1, _GROUP_ORDER)
