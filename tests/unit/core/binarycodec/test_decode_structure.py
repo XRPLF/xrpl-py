@@ -24,6 +24,8 @@ TOP_LEVEL_END = "Encountered an object end marker at the top level of an object.
 ARRAY_END_IN_OBJECT = "Encountered an array end marker inside an object."
 OBJECT_END_IN_ARRAY = "Encountered an object end marker inside an array."
 NOT_AN_OBJECT = "Array contains a field that is not an object: DestinationTag"
+MISSING_ARRAY_END = "Missing end-of-array marker."
+MISSING_OBJECT_END = "Missing end-of-object marker."
 
 
 class TestDecodeStructure(TestCase):
@@ -72,6 +74,15 @@ class TestDecodeStructure(TestCase):
     def test_raises_on_an_array_element_that_is_not_an_object(self):
         self.assert_decode_raises(self.blob + "F92E0000002AF1", NOT_AN_OBJECT)
 
+    def test_raises_on_an_array_that_ends_before_its_end_marker(self):
+        self.assert_decode_raises(self.blob + "F9EA7D02AABBE1", MISSING_ARRAY_END)
+        self.assert_decode_raises(self.blob + "F9", MISSING_ARRAY_END)
+
+    def test_raises_on_a_nested_object_that_ends_before_its_end_marker(self):
+        self.assert_decode_raises(self.blob + "EA7D02AABB", MISSING_OBJECT_END)
+        self.assert_decode_raises(self.blob + "F9EA7D02AABB", MISSING_OBJECT_END)
+        self.assert_decode_raises(self.blob + "EAEA7D02AABBE1", MISSING_OBJECT_END)
+
     def test_from_blob_raises(self):
         with self.assertRaises(XRPLBinaryCodecException) as error:
             Transaction.from_blob(self.blob + "E1")
@@ -105,6 +116,28 @@ class TestObjectAndArrayChecks(TestCase):
     def test_st_object_to_json_raises_on_an_array_end_marker(self):
         st_object = STObject(bytes.fromhex("2400000001F1"))
         self.assert_raises_message(st_object.to_json, ARRAY_END_IN_OBJECT)
+
+    def test_st_object_from_parser_reads_to_the_end_without_an_end_marker(self):
+        parser = BinaryParser("2400000001")
+        self.assertEqual(STObject.from_parser(parser).to_json(), {"Sequence": 1})
+
+    def test_st_object_from_nested_parser_raises_without_an_end_marker(self):
+        parser = BinaryParser("2400000001")
+        self.assert_raises_message(
+            lambda: STObject.from_nested_parser(parser), MISSING_OBJECT_END
+        )
+
+    def test_st_array_from_parser_raises_without_an_end_marker(self):
+        parser = BinaryParser("EA7D02AABBE1")
+        self.assert_raises_message(
+            lambda: STArray.from_parser(parser), MISSING_ARRAY_END
+        )
+
+    def test_st_array_from_parser_raises_on_an_element_without_an_end_marker(self):
+        parser = BinaryParser("EA7D02AABB")
+        self.assert_raises_message(
+            lambda: STArray.from_parser(parser), MISSING_OBJECT_END
+        )
 
     def test_st_array_from_parser_raises_on_an_object_end_marker(self):
         parser = BinaryParser("E1F1")

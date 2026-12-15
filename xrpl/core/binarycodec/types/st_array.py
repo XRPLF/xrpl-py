@@ -60,6 +60,10 @@ class STArray(SerializedType):
 
         Returns:
             The STArray constructed from parser.
+
+        Raises:
+            XRPLBinaryCodecException: The parser runs out before an array end
+                marker.
         """
         bytestring = b""
 
@@ -69,8 +73,10 @@ class STArray(SerializedType):
                 break
             _check_array_element(field)
             bytestring += bytes(field.header)
-            bytestring += bytes(parser.read_field_value(field))
+            bytestring += bytes(STObject.from_nested_parser(parser))
             bytestring += _OBJECT_END_MARKER
+        else:
+            raise XRPLBinaryCodecException("Missing end-of-array marker.")
 
         bytestring += _ARRAY_END_MARKER
         return cls(bytestring)
