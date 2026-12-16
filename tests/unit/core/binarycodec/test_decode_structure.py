@@ -117,6 +117,12 @@ class TestObjectAndArrayChecks(TestCase):
         st_object = STObject(bytes.fromhex("2400000001F1"))
         self.assert_raises_message(st_object.to_json, ARRAY_END_IN_OBJECT)
 
+    def test_st_object_to_json_raises_on_an_object_end_marker(self):
+        st_object = STObject(bytes.fromhex("2400000001E12E00000005"))
+        self.assert_raises_message(
+            st_object.to_json, "Encountered an object end marker inside an object."
+        )
+
     def test_st_object_from_parser_reads_to_the_end_without_an_end_marker(self):
         parser = BinaryParser("2400000001")
         self.assertEqual(STObject.from_parser(parser).to_json(), {"Sequence": 1})

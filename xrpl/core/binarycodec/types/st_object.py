@@ -328,7 +328,9 @@ class STObject(SerializedType):
         while not parser.is_end():
             field = parser.read_field()
             if field.name == _OBJECT_END_MARKER:
-                break
+                raise XRPLBinaryCodecException(
+                    "Encountered an object end marker inside an object."
+                )
             _check_object_field(field, seen)
             json_value = parser.read_field_value(field).to_json()
             accumulator[field.name] = _enum_to_str(field.name, json_value)
