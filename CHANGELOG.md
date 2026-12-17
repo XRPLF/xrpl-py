@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [[Unreleased]]
 
+### Changed
+
+- Allow `Deprecated` 3.x (the dependency was capped at `<2`).
+
 ### Fixed
 
 - `decode` and `Transaction.from_blob` now raise `XRPLBinaryCodecException` on a blob that rippled rejects: an object end marker at the top level or bytes after it, a field that appears twice in the same object, an array end marker inside an object, an array element that is not an object, or an array or nested object that ends before its end marker.
