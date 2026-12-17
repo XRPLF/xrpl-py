@@ -717,6 +717,18 @@ jobs:
           inputs: >-
             ./dist/*.tar.gz
             ./dist/*.whl
+      # GitHub's generated notes compare with the latest tag in the new tag's
+      # history, which is a much older release because release tags are on
+      # squash-merged branches. Compare with the previous stable release instead.
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          python3 .github/scripts/release_notes.py "$PACKAGE_VERSION" "v$PACKAGE_VERSION" \
+            --rev "$(git rev-parse HEAD)" > "$RUNNER_TEMP/release_notes.md"
+          cat "$RUNNER_TEMP/release_notes.md"
       - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@v2
         env:
@@ -724,7 +736,7 @@ jobs:
         with:
           tag_name: v${{ env.PACKAGE_VERSION }}
           target_commitish: ${{ github.event.inputs.release_branch }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release_notes.md
           prerelease: ${{ env.IS_BETA_RELEASE == 'true' }}
           make_latest: ${{ env.IS_BETA_RELEASE != 'true' }}
           files: |
