@@ -23,12 +23,12 @@ on:
   workflow_dispatch:
     inputs:
       mpt_crypto_ref:
-        # Prefer an immutable release tag (e.g. 1.0.4) so published native
+        # Prefer an immutable release tag (e.g. 1.0.5) so published native
         # binaries are built from a known, auditable source rather than a moving
         # branch like main. Branch/commit refs are still accepted for testing.
         description: 'Release tag (preferred), branch, or commit SHA of XRPLF/mpt-crypto to build'
         required: true
-        default: '1.0.4'
+        default: '1.0.5'
 
 jobs:
   build:
@@ -82,8 +82,8 @@ jobs:
           # packaging/confidential/version.env (the single source of truth for
           # the xrpl-py packaging path; this JNA-natives workflow does not check
           # out xrpl-py, so the value is mirrored here).
-          PINNED_VERSION: "1.0.4"
-          PINNED_COMMIT: "85dbac73d033241b73f0565ae7cce86d07005c70"
+          PINNED_VERSION: "1.0.5"
+          PINNED_COMMIT: "3baaaac33dadec3e649846e487f452c5b6b2d825"
         run: |
           git clone https://github.com/XRPLF/mpt-crypto.git .
           git checkout "${MPT_REF}"
