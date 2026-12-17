@@ -200,7 +200,7 @@ jobs:
 
           echo "📝 Creating PR for release $VERSION from $RELEASE_BRANCH → main (as draft)"
           CREATE_JSON="$(jq -n \
-            --arg title "Release $VERSION: $RELEASE_BRANCH → main" \
+            --arg title "release: Release xrpl-py $VERSION" \
             --arg head  "$RELEASE_BRANCH" \
             --arg base  "main" \
             --arg body  "Automated PR for release **$VERSION** from **$RELEASE_BRANCH** → **main**. Workflow Run: https://github.com/$REPO/actions/runs/$RUN_ID" \
