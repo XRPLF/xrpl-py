@@ -11,11 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Wallet.from_mnemonic` derives a `Wallet` from a BIP39 mnemonic along the BIP44 path `m/44'/144'/account_index'/0/address_index`, with optional `passphrase`, `account_index` and `address_index` arguments.
 
+## [[5.2.2]]
+
+### Fixed
+
+- `decode` and `Transaction.from_blob` now raise `XRPLBinaryCodecException` on a blob that rippled rejects: an object end marker at the top level or bytes after it, a field that appears twice in the same object, an array end marker inside an object, an array element that is not an object, or an array or nested object that ends before its end marker.
+- `autofill` now sets `NetworkID` on networks with an ID above 1024 that run an untagged xrpld build, such as the `xrplf/xrpld:develop` image. These builds report version `0.0.0-dev+<commit>`, which `autofill` treated as older than 1.11.0, so the network rejected every autofilled transaction with `telREQUIRES_NETWORK_ID`.
+
 ## [[5.2.1]]
 
 ### Fixed
 
-- `autofill` now sets `NetworkID` on networks with an ID above 1024 that run an untagged xrpld build, such as the `xrplf/xrpld:develop` image. These builds report version `0.0.0-dev+<commit>`, which `autofill` treated as older than 1.11.0, so the network rejected every autofilled transaction with `telREQUIRES_NETWORK_ID`.
 - `autofill` now gives `VaultCreate` the network base fee instead of one owner reserve (0.2 XRP on Mainnet). rippled has charged `VaultCreate` the base fee since 3.0.0 ([XRPLF/rippled#5954](https://github.com/XRPLF/rippled/pull/5954)).
 - `sign_loan_set_by_counterparty` and `combine_loanset_counterparty_signers` now accept a `LoanSet` whose `Account` is multisigned. They previously raised `Transaction must be first signed by first party.` because they only looked for a `TxnSignature`, so a loan broker with a signer list could not originate a loan. They now also reject an `Account` signature that rippled rejects: a `TxnSignature` without a `SigningPubKey`, or `Signers` alongside a `SigningPubKey` or `TxnSignature`.
 - `submit` and `sign_and_submit` now raise an `XRPLException`, and `submit_and_wait` an `XRPLReliableSubmissionException`, naming `CounterpartySignature` and `sign_loan_set_by_counterparty` when a `LoanSet` is submitted without the counterparty's signature. rippled rejects such a LoanSet with `temBAD_SIGNER` and the unrelated message `No signer may duplicate account or other signers`.
