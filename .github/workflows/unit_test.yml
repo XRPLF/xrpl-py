@@ -75,7 +75,7 @@ jobs:
 
       - name: Type-check
         run: |
-          poetry run mypy --strict --implicit-reexport xrpl
+          poetry run mypy --strict --implicit-reexport xrpl .github/scripts
 
   unit-test:
     name: Unit test
