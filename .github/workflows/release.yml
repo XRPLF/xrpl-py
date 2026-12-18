@@ -691,6 +691,7 @@ jobs:
     permissions:
       contents: write # IMPORTANT: mandatory for making GitHub Releases
       id-token: write # IMPORTANT: mandatory for sigstore
+      pull-requests: read # the release notes list each PR's title
     env:
       PACKAGE_VERSION: ${{ needs.pre-release.outputs.package_version }}
       IS_BETA_RELEASE: ${{ needs.input-validate.outputs.is_beta_release }}
@@ -726,7 +727,9 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --tags --force origin
-          python3 .github/scripts/release_notes.py "$PACKAGE_VERSION" "v$PACKAGE_VERSION" \
+          # Run main's copy, like this workflow: the release branch may predate the script.
+          git show "$GITHUB_SHA:.github/scripts/release_notes.py" > "$RUNNER_TEMP/release_notes.py"
+          python3 "$RUNNER_TEMP/release_notes.py" "$PACKAGE_VERSION" "v$PACKAGE_VERSION" \
             --rev "$(git rev-parse HEAD)" > "$RUNNER_TEMP/release_notes.md"
           cat "$RUNNER_TEMP/release_notes.md"
       - name: Create GitHub Release and upload assets
