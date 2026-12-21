@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [[Unreleased]]
 
+## [[5.2.3b0]]
+
+Prerelease. No changes to the core library since 5.2.2. The only changes on `main`
+since that release are to the separately versioned `xrpl-py-confidential` add-on
+(pinned `mpt-crypto` bumped from 1.0.4 to 1.0.5) and to CI workflows.
+
 ## [[5.2.2]]
 
 ### Fixed
