@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [[Unreleased]]
 
+### Changed
+
+- Allow `Deprecated` 3.x (the dependency was capped at `<2`).
+
 ## [[5.2.2]]
 
 ### Fixed
