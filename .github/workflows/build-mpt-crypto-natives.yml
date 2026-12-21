@@ -117,7 +117,7 @@ jobs:
 
       # ── Set up build tools ──
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -286,7 +286,7 @@ jobs:
       # is preserved inside the artifact. This ensures merge-multiple in the
       # bundle job doesn't overwrite files with the same name across platforms.
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mptcrypto-${{ matrix.platform }}
           path: output/
@@ -307,7 +307,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: mptcrypto-*
           path: natives/
@@ -322,7 +322,7 @@ jobs:
           find natives/ -type f -exec ls -lh {} \;
 
       - name: Upload combined artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mptcrypto-all-platforms
           path: natives/
