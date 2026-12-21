@@ -19,7 +19,7 @@ MAX_DROPS: Final[Decimal] = Decimal(10**17)
 
 # Drops should be an integer string. MAY have (positive) exponent.
 # See also: https://xrpl.org/currency-formats.html#string-numbers
-_DROPS_REGEX: Final[Pattern[str]] = re.compile("(?:[1-9][0-9Ee-]{0,17}|0)")
+_DROPS_REGEX: Final[Pattern[str]] = re.compile("(?:[1-9][0-9]{0,17}(?:[Ee]\\+?[0-9]{1,2})?|0)")
 
 
 def xrp_to_drops(xrp: Union[int, float, Decimal]) -> str:

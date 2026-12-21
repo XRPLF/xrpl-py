@@ -67,3 +67,9 @@ class TestXRPConversions(TestCase):
     def test_negative_drops(self):
         with self.assertRaises(xrpl.utils.XRPRangeException):
             xrpl.utils.drops_to_xrp("-1")
+
+    def test_negative_exponent_drops(self):
+        for bad_drops in ("1e-1", "1e-6", "10e-2", "1E-3"):
+            with self.subTest(drops=bad_drops):
+                with self.assertRaises(xrpl.utils.XRPRangeException):
+                    xrpl.utils.drops_to_xrp(bad_drops)
