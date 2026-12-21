@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [[Unreleased]]
 
+### Changed
+
+- Allow `pycryptodome` 4.x (the dependency was capped at `<4`).
+
 ## [[5.2.2]]
 
 ### Fixed
