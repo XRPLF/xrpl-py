@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Union
 from unittest import TestCase
@@ -947,3 +948,37 @@ class TestFromXrpl(TestCase):
 
         with self.assertRaises(XRPLModelException):
             Transaction.from_xrpl(tx_snake_case_keys)
+
+    def test_from_xrpl_key_format(self):
+        tx = {
+            "Account": "rnoGkgSpt6AX1nQxZ2qVGx7Fgw6JEcoQas",
+            "TransactionType": "AMMCreate",
+            "Amount": "1000",
+            "Amount2": {
+                "currency": "USD",
+                "issuer": "rBPvTKisx7UCGLDtiUZ6mDssXNREuVuL8Y",
+                "value": "10",
+            },
+            "TradingFee": 10,
+        }
+        self.assertEqual(Transaction.from_xrpl(tx).to_xrpl()["Amount2"], tx["Amount2"])
+
+        for key in ["", "2Amount", "Trading_Fee", "TradingFee!", " Fee", "Fee "]:
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(
+                    XRPLModelException, "is not in the proper XRPL format"
+                ):
+                    Transaction.from_xrpl({**tx, key: 1})
+
+    def test_from_xrpl_rejects_long_malformed_key_quickly(self):
+        tx = {
+            "Account": "rnoGkgSpt6AX1nQxZ2qVGx7Fgw6JEcoQas",
+            "TransactionType": "AccountSet",
+            "a" * 10_000 + "!": 1,
+        }
+        start = time.monotonic()
+        with self.assertRaisesRegex(
+            XRPLModelException, "is not in the proper XRPL format"
+        ):
+            Transaction.from_xrpl(tx)
+        self.assertLess(time.monotonic() - start, 1)
