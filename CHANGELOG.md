@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed five binary codec `from_value` error messages (`Currency`, `STArray`, `UInt16`, `UInt32`, `Vector256`) that showed a `{value}` placeholder instead of the value or its type.
 - `from_xrpl` now rejects a malformed JSON key in linear time. A long key ending in a character other than a letter or digit, such as `"a" * 40 + "!"`, made the key check backtrack exponentially and block the process for minutes.
 
 ## [[5.2.2]]
