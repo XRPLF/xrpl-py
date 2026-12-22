@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bumped the pinned [mpt-crypto](https://github.com/XRPLF/mpt-crypto) release
+  from `1.0.4` to `1.0.5`, matching the pin xrpld moved to in
+  [XRPLF/xrpld#8907](https://github.com/XRPLF/xrpld/pull/8907). The three headers
+  these bindings compile against (`mpt_protocol.h`, `secp256k1_mpt.h`,
+  `utility/mpt_utility.h`) are byte-identical between the two releases, and
+  upstream stays on secp256k1 0.7.1 and OpenSSL 3.6.2 (the only `conan.lock`
+  change is a secp256k1 recipe revision), so no binding, API, or proof-format
+  changes accompany this bump. `1.0.5` adds a Baby-Step Giant-Step DLP solver in
+  a new `bsgs_dlp.h`, which these bindings do not compile against or expose.
+
 ## [0.1.0]
 
 ### Added

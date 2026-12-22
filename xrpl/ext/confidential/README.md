@@ -11,7 +11,7 @@ Python bindings for confidential MPT operations, backed by the
   the self-contained `libmpt-crypto` archive (secp256k1 + OpenSSL merged in), so
   there is no shared library to load or locate at runtime.
 - **Pinned upstream version:** see [`MPT_CRYPTO_VERSION`](./MPT_CRYPTO_VERSION)
-  (currently `1.0.4`). The client must build against the same mpt-crypto
+  (currently `1.0.5`). The client must build against the same mpt-crypto
   version the target `rippled` was built with.
 
 > **Status:** beta / feature branch. There is no published `xrpl-py-confidential`
@@ -52,7 +52,7 @@ if not c.MPT_CRYPTO_AVAILABLE:
 ```
 
 **Version compatibility:** the add-on version tracks the bundled `mpt-crypto`
-release (see [`MPT_CRYPTO_VERSION`](./MPT_CRYPTO_VERSION), currently `1.0.4`), which
+release (see [`MPT_CRYPTO_VERSION`](./MPT_CRYPTO_VERSION), currently `1.0.5`), which
 must match the `mpt-crypto` the target `rippled` was built with. It also requires a
 core `xrpl-py` that ships the `ConfidentialMPT*` models (the dependency pin
 enforces the minimum); install a compatible pair for your target network.
@@ -78,7 +78,7 @@ poetry run pip install cffi
 # 3. Fetch the pinned self-contained static archive into xrpl/ext/confidential/libs/.
 #    (Headers are already committed under include/.) It is linked INTO the
 #    extension in step 4. Pass the version from
-#    xrpl/ext/confidential/MPT_CRYPTO_VERSION (currently 1.0.4):
+#    xrpl/ext/confidential/MPT_CRYPTO_VERSION (currently 1.0.5):
 VERSION=$(grep -E '^MPT_CRYPTO_VERSION=' xrpl/ext/confidential/MPT_CRYPTO_VERSION | cut -d= -f2)
 ./xrpl/ext/confidential/setup_mpt_crypto.sh download --version "$VERSION"
 
