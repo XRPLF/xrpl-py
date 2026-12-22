@@ -691,6 +691,7 @@ jobs:
     permissions:
       contents: write # IMPORTANT: mandatory for making GitHub Releases
       id-token: write # IMPORTANT: mandatory for sigstore
+      pull-requests: read # the release notes list each PR's title
     env:
       PACKAGE_VERSION: ${{ needs.pre-release.outputs.package_version }}
       IS_BETA_RELEASE: ${{ needs.input-validate.outputs.is_beta_release }}
@@ -717,14 +718,32 @@ jobs:
           inputs: >-
             ./dist/*.tar.gz
             ./dist/*.whl
+      # GitHub's generated notes compare with the latest tag in the new tag's
+      # history, which is a much older release because release tags are on
+      # squash-merged branches. Compare with the previous stable release instead.
+      - name: Write release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          RELEASE_SHA="$(git rev-parse HEAD)"
+          echo "sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+          # Run main's copy, like this workflow: the release branch may predate the script.
+          git show "$GITHUB_SHA:.github/scripts/release_notes.py" > "$RUNNER_TEMP/release_notes.py"
+          python3 "$RUNNER_TEMP/release_notes.py" "$PACKAGE_VERSION" "v$PACKAGE_VERSION" \
+            --rev "$RELEASE_SHA" > "$RUNNER_TEMP/release_notes.md"
+          cat "$RUNNER_TEMP/release_notes.md"
       - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
           tag_name: v${{ env.PACKAGE_VERSION }}
-          target_commitish: ${{ github.event.inputs.release_branch }}
-          generate_release_notes: true
+          # The commit the notes describe, not the branch name, which may have moved.
+          target_commitish: ${{ steps.notes.outputs.sha }}
+          body_path: ${{ runner.temp }}/release_notes.md
           prerelease: ${{ env.IS_BETA_RELEASE == 'true' }}
           make_latest: ${{ env.IS_BETA_RELEASE != 'true' }}
           files: |

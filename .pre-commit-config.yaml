@@ -40,14 +40,14 @@ repos:
         entry: poetry run flake8
         language: system
         # Same scope as `poe lint`.
-        files: ^(xrpl|tests|packaging)/
+        files: ^(xrpl|tests|packaging|\.github/scripts)/
         types: [python]
       - id: mypy
         name: mypy
         entry: poetry run mypy
         args: ["--strict", "--implicit-reexport"]
         language: system
-        files: ^xrpl/
+        files: ^(xrpl|\.github/scripts)/
         # mypy.ini excludes this, but mypy ignores `exclude` for files named
         # on the command line.
         exclude: ^xrpl/ext/confidential/

@@ -30,8 +30,9 @@ and standard releases by reading version under the [project] section from `pypro
 
 - **Stable release**:
 1. Create release branch using name with prefix `release-` or `release/`.
-2. Bump `project.version` inside `pyproject.toml` and update `CHANGELOG.md`
-   (or other release notes).
+2. Bump `project.version` inside `pyproject.toml` and add a `## [[x.y.z]]`
+   heading under `## [[Unreleased]]` in `CHANGELOG.md`. The GitHub release
+   notes are built from that section.
 3. Commit and push the release branch.
 
 - **Beta release**:
@@ -60,7 +61,7 @@ The high-level pipeline is:
 | `first_review` | Waits for the Dev environment (`first-review`) approval. |
 | `ask_for_sec_team_review` | For stable release, Notifies security reviewers from infosec on Slack and waits for the `official-release` environment approval. For beta release, Notifies security reviewers(Security Champions from dev team) on Slack and waits for the `beta-release` environment approval. |
 | `publish-to-pypi` | Downloads the built artifacts from previous step, enforces single-run (no retries), and publishes to PyPI via trusted publishing once approvals are in place. |
-| `github-release` | Signs artifacts with the Sigstore action, creates or updates the GitHub Release (`--prerelease` for beta versions, `--latest` for stable releases), uploads signatures/provenance, and posts a Slack success message. |
+| `github-release` | Signs artifacts with the Sigstore action, writes the release notes (the version's `CHANGELOG.md` section, or `Unreleased` for a beta without one, and the PRs since the previous stable release; see `.github/scripts/release_notes.py`), creates or updates the GitHub Release (`--prerelease` for beta versions, `--latest` for stable releases), uploads signatures/provenance, and posts a Slack success message. |
 
 ## 3. Approvals & Reviews
 
