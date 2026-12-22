@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Wallet.from_mnemonic` derives a `Wallet` from a BIP39 mnemonic along the BIP44 path `m/44'/144'/account_index'/0/address_index`, with optional `passphrase`, `account_index` and `address_index` arguments.
 
+### Fixed
+
+- `from_xrpl` now rejects a malformed JSON key in linear time. A long key ending in a character other than a letter or digit, such as `"a" * 40 + "!"`, made the key check backtrack exponentially and block the process for minutes.
+
 ## [[5.2.2]]
 
 ### Fixed
