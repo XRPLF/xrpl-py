@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `decode` now raises `XRPLBinaryCodecException` on a `Vector256` field, such as `CredentialIDs`, whose length is not a multiple of 32 bytes. It previously decoded the leftover bytes as the next fields of the object. rippled rejects such a blob.
 - `from_xrpl` now rejects a malformed JSON key in linear time. A long key ending in a character other than a letter or digit, such as `"a" * 40 + "!"`, made the key check backtrack exponentially and block the process for minutes.
 
 ## [[5.2.2]]

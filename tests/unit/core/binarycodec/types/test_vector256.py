@@ -20,6 +20,13 @@ class TestVector256(TestCase):
         vector256_object = Vector256.from_parser(parser)
         self.assertEqual(vector256_object.to_hex(), SERIALIZED)
 
+    def test_from_parser_raises_on_an_invalid_length(self):
+        for length in (1, 31, 33, 63):
+            with self.subTest(length=length):
+                parser = BinaryParser(SERIALIZED)
+                with self.assertRaises(XRPLBinaryCodecException):
+                    Vector256.from_parser(parser, length)
+
     def test_to_json(self):
         vector256_object = Vector256.from_value(HASH_LIST)
         self.assertEqual(vector256_object.to_json(), HASH_LIST)
