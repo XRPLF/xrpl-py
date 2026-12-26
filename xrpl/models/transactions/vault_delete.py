@@ -39,8 +39,8 @@ class VaultDelete(Transaction):
 
         if self.memo_data is not None and not is_valid_vault_data(self.memo_data):
             errors["memo_data"] = (
-                "MemoData must be an even-length hex string no longer than 256 bytes "
-                "(alternatively, 512 hex characters)."
+                "MemoData must be a non-empty, even-length hex string "
+                "no longer than 256 bytes (512 hex characters)."
             )
 
         return errors
