@@ -83,6 +83,14 @@ class TestDecodeStructure(TestCase):
         self.assert_decode_raises(self.blob + "F9EA7D02AABB", MISSING_OBJECT_END)
         self.assert_decode_raises(self.blob + "EAEA7D02AABBE1", MISSING_OBJECT_END)
 
+    def test_raises_on_a_vector256_with_leftover_bytes(self):
+        # CredentialIDs (05 13), 37 bytes long: one hash and then 24 00000007, which
+        # must not be decoded as a Sequence field
+        self.assert_decode_raises(
+            "051325" + "AA" * 32 + "2400000007",
+            "Invalid length for Vector256: 37 bytes is not a multiple of 32.",
+        )
+
     def test_from_blob_raises(self):
         with self.assertRaises(XRPLBinaryCodecException) as error:
             Transaction.from_blob(self.blob + "E1")

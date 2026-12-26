@@ -57,9 +57,19 @@ class Vector256(SerializedType):
 
         Returns:
             A Vector256 object.
+
+        Raises:
+            XRPLBinaryCodecException: If the number of bytes to consume is not a
+                                        multiple of the hash length.
         """
         byte_list = []
         num_bytes = length_hint if length_hint is not None else len(parser)
+        # Otherwise the remaining bytes would be parsed as the next fields.
+        if num_bytes % _HASH_LENGTH_BYTES != 0:
+            raise XRPLBinaryCodecException(
+                f"Invalid length for Vector256: {num_bytes} bytes is not a multiple "
+                f"of {_HASH_LENGTH_BYTES}."
+            )
         num_hashes = num_bytes // _HASH_LENGTH_BYTES
         for i in range(num_hashes):
             byte_list.append(bytes(Hash256.from_parser(parser)))
