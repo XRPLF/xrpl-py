@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `Currency` codec misclassifying malformed ISO-look-alike currency codes as standard ISO format. Previously, only `buffer[0]` was checked; codes with nonzero reserved bytes outside position 0 (e.g. `0000000000000000000000005553440000000001`) were incorrectly returned as the ISO label (e.g. `"USD"`) instead of the raw 40-char hex string. The fix validates the entire reserved-byte region at once, consistent with rippled and xrpl.js behavior.
 - Fixed `submit_and_wait` raising `XRPLReliableSubmissionException` for a transaction that was validated in its `LastLedgerSequence` ledger. It now looks the transaction up before declaring it expired, and treats it as expired only once the latest validated ledger is past `LastLedgerSequence`.
 - `encode` and `decode` now support MPT path steps (`mpt_issuance_id`, path-step type `0x40`), with or without an `issuer`. When encoding, the `issuer` must match the issuer in the `mpt_issuance_id`. `decode` now raises `XRPLBinaryCodecException` on a path-step type byte with an unrecognized bit set, where it previously decoded it incorrectly. `Transaction.from_blob` raises on a transaction with an MPT path step, because the `PathStep` model doesn't support `mpt_issuance_id` yet.
+- `VaultCreate`, `VaultSet` and `VaultDelete` now reject an empty `data` or `memo_data` string, which rippled rejects as malformed, and `decode_mptoken_metadata("")` and `validate_mptoken_metadata("")` now report that the input is not hex.
 
 ## [[5.2.0]]
 

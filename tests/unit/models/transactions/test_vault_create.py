@@ -330,8 +330,8 @@ class TestVaultCreate(TestCase):
             e.exception.args[0],
             str(
                 {
-                    "data": "Data must be an even-length hex string no longer than "
-                    "256 bytes (alternatively, 512 hex characters)."
+                    "data": "Data must be a non-empty, even-length hex "
+                    "string no longer than 256 bytes (512 hex characters)."
                 }
             ),
         )
@@ -348,8 +348,8 @@ class TestVaultCreate(TestCase):
             e.exception.args[0],
             str(
                 {
-                    "data": "Data must be an even-length hex string no longer than "
-                    "256 bytes (alternatively, 512 hex characters)."
+                    "data": "Data must be a non-empty, even-length hex "
+                    "string no longer than 256 bytes (512 hex characters)."
                 }
             ),
         )

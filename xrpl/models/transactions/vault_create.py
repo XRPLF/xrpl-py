@@ -169,8 +169,8 @@ class VaultCreate(Transaction):
 
         if self.data is not None and not is_valid_vault_data(self.data):
             errors["data"] = (
-                "Data must be an even-length hex string no longer than 256 bytes "
-                "(alternatively, 512 hex characters)."
+                "Data must be a non-empty, even-length hex string "
+                "no longer than 256 bytes (512 hex characters)."
             )
         if self.mptoken_metadata is not None and (
             len(self.mptoken_metadata) == 0

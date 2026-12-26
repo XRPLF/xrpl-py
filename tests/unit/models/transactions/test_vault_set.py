@@ -34,6 +34,10 @@ class TestVaultSet(TestCase):
             ),
         )
 
+    def test_empty_data_field(self):
+        with self.assertRaisesRegex(XRPLModelException, "Data must be a non-empty"):
+            VaultSet(account=_ACCOUNT, vault_id=_VAULT_ID, data="")
+
     def test_long_data_field(self):
         with self.assertRaises(XRPLModelException) as e:
             VaultSet(
@@ -45,8 +49,8 @@ class TestVaultSet(TestCase):
             e.exception.args[0],
             str(
                 {
-                    "data": "Data must be an even-length hex string no longer "
-                    "than 256 bytes (alternatively, 512 hex characters)."
+                    "data": "Data must be a non-empty, even-length hex "
+                    "string no longer than 256 bytes (512 hex characters)."
                 }
             ),
         )
@@ -62,8 +66,8 @@ class TestVaultSet(TestCase):
             e.exception.args[0],
             str(
                 {
-                    "data": "Data must be an even-length hex string no longer "
-                    "than 256 bytes (alternatively, 512 hex characters)."
+                    "data": "Data must be a non-empty, even-length hex "
+                    "string no longer than 256 bytes (512 hex characters)."
                 }
             ),
         )
@@ -79,8 +83,8 @@ class TestVaultSet(TestCase):
             e.exception.args[0],
             str(
                 {
-                    "data": "Data must be an even-length hex string no longer "
-                    "than 256 bytes (alternatively, 512 hex characters)."
+                    "data": "Data must be a non-empty, even-length hex "
+                    "string no longer than 256 bytes (512 hex characters)."
                 }
             ),
         )
