@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `from_xrpl` now rejects a malformed JSON key in linear time. A long key ending in a character other than a letter or digit, such as `"a" * 40 + "!"`, made the key check backtrack exponentially and block the process for minutes.
+- `autofill` now sets a sufficient `Fee` for a `LoanPay` whose `Amount` covers more than 5 regular payments. rippled charges the standard cost once for every 5 payments, up to 20 times, and rejected these transactions with `telINSUF_FEE_P`.
 
 ## [[5.2.2]]
 
