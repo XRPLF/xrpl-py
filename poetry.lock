@@ -2,14 +2,14 @@
 
 [[package]]
 name = "aiounittest"
-version = "1.5.0"
+version = "1.6.0"
 description = "Test asyncio code more easily."
 optional = false
-python-versions = "*"
+python-versions = ">=3.4"
 groups = ["dev"]
 files = [
-    {file = "aiounittest-1.5.0-py3-none-any.whl", hash = "sha256:30e709730e010c7daa1a0e3ce7398beebd2977d4dbf0a2875b8ed55830ab9d34"},
-    {file = "aiounittest-1.5.0.tar.gz", hash = "sha256:3c20ab00909419749061a4cb1a2755f034d10c1f6455adb1f03d7c16dedce711"},
+    {file = "aiounittest-1.6.0-py3-none-any.whl", hash = "sha256:40265b70ef3410965321bcd6aa9e84e472adb8247f8d89050217038cec5d8c8e"},
+    {file = "aiounittest-1.6.0.tar.gz", hash = "sha256:f5f11e026a7c261394ebb1351075e1bb662027454f5ad5846ec26b3ae4dd2856"},
 ]
 
 [package.dependencies]
@@ -333,7 +333,7 @@ description = "Cross-platform colored terminal text."
 optional = false
 python-versions = "!=3.0.*,!=3.1.*,!=3.2.*,!=3.3.*,!=3.4.*,!=3.5.*,!=3.6.*,>=2.7"
 groups = ["dev"]
-markers = "platform_system == \"Windows\" or sys_platform == \"win32\""
+markers = "sys_platform == \"win32\" or platform_system == \"Windows\""
 files = [
     {file = "colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"},
     {file = "colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44"},
